@@ -3,27 +3,27 @@
   "adapter": "adapters/deepseek/",
   "overrides": {
     "README.md": {
-      "why": "variant README (templates/VARIANT_README.md, D8): what dshdw is, the series table, 新增 / 沿用上游 / 拿掉, cross-variant borrowing, install for DeepSeek Harness (details in adapters/deepseek/README.md); re-reviewed against the base 4.0.0 freeze 80942a9 (B9a-B9e; B9d and B9e do not touch README; the base change in B9a-B9c is only its series table, which this README already had since 4.0.0+ds.9 review P2-3; base row 4.0.0, freeze 80942a9; the B8g version rule X.Y.Z+<標籤>.N with ds as the label; the B8d rule sentence and the docs/14 pointers kept); 4.0.0+ds.9 made it shorter so the beginner chain keeps room for the DW section generated from templates/AGENTS.md (N10)",
-      "base_sha256": "cbaed3ecafd8e90c059a8bb457954f798b93fea9fb9cf99549548024b32e0074"
+      "why": "variant README (templates/VARIANT_README.md, D8): what dshdw is, the series table, 新增 / 沿用上游 / 拿掉, cross-variant borrowing, install for DeepSeek Harness (details in adapters/deepseek/README.md); re-reviewed against base 4.0.1 (6ed4b2d; its README change is the version and the series table only) and the base 4.0.0 freeze 80942a9 (B9a-B9e; B9d and B9e do not touch README; the base change in B9a-B9c is only its series table, which this README already had since 4.0.0+ds.9 review P2-3; base row 4.0.0, freeze 80942a9; the B8g version rule X.Y.Z+<標籤>.N with ds as the label; the B8d rule sentence and the docs/14 pointers kept); 4.0.0+ds.9 made it shorter so the beginner chain keeps room for the DW section generated from templates/AGENTS.md (N10)",
+      "base_sha256": "a356ce107f872eccd35d9cb36146ff6a65af252cf87a21001a827b3af83e87e1"
     },
     "CHANGELOG.md": {
-      "why": "the variant's own history (4.0.0+ds.9, 3.0.0-ds.8 with the upstream handling table, then the dsh history up to 2.6.0-ds.7); the base history is kept byte for byte in CHANGELOG-upstream.md (base 4.0.0 freeze 80942a9, B9a-B9e)",
-      "base_sha256": "4d6ddca66b22c2fb28c3fdd92ac2842ff8f86cfb12d82b74b5a99ce17bce5c94"
+      "why": "the variant's own history (4.0.1+ds.10, 4.0.0+ds.9, 3.0.0-ds.8 with the upstream handling table, then the dsh history up to 2.6.0-ds.7); the base history is kept byte for byte in CHANGELOG-upstream.md (base 4.0.1, 6ed4b2d)",
+      "base_sha256": "7ef6fddf0a72e0ff48b1e9fa0649d53f6dd560ac64d6c69afae0471c55c7a202"
     },
     "VERSION": {
-      "why": "the variant version 4.0.0+ds.9 (base 4.0.0 B8a form +<label>.<n>; the serial continues from 3.0.0-ds.8, PO 2026-11-28); the base version is in BASE_VERSION",
-      "base_sha256": "e1d49c569ae09b2ede16e2d83820a3809b35eb6c44c13ba9b5330598d6b8f43c"
+      "why": "the variant version 4.0.1+ds.10 (base 4.0.0 B8a form +<label>.<n>; the serial continues from 4.0.0+ds.9 and 3.0.0-ds.8, PO 2026-11-28); the base version is in BASE_VERSION",
+      "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
     },
     "tools/selftest.py": {
-      "why": "only the README needles of test_onboarding_v210 and PO_PAGE_WANTED name the DSH sentences (no Claude PO page, no docs/11; same kind of change as cdxdw); every other check is the base's (re-reviewed against the base 4.0.0 freeze 80942a9, B9a-B9e: the merge kept those two lines and took every other base change, including the B9d worker_clone / run_worker checks and the B9e git-failure group test_git_fail_400b9e and reused-PID-safe cleanup)",
-      "base_sha256": "0f88d473707971286cb26ddf2af8e2a22c4c9bd49dd1da0e3851aa76b4374e51"
+      "why": "only the README needles of test_onboarding_v210 and PO_PAGE_WANTED name the DSH sentences (no Claude PO page, no docs/11; same kind of change as cdxdw); every other check is the base's (re-reviewed against base 4.0.1 (6ed4b2d; its CI runner fixes are taken line by line) and the base 4.0.0 freeze 80942a9, B9a-B9e: the merge kept those two lines and took every other base change, including the B9d worker_clone / run_worker checks and the B9e git-failure group test_git_fail_400b9e and reused-PID-safe cleanup)",
+      "base_sha256": "09521d40f4680a4c528553f39abd85a3fbf2d0c153b331fe98e0c5ebff5bec7d"
     }
   },
   "not_ported": {},
   "variant_files": {
     "BASE_VERSION": "the base release this variant carries (base_sync_check compares it with the base VERSION)",
     "CHANGELOG-upstream.md": "byte copy of the base CHANGELOG.md at BASE_VERSION",
-    "VARIANT_SYNC.md": "4.0.0 B8a variant version sync ledger (BASE_VERSION=4.0.0, BASE_COMMIT=80942a9, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
+    "VARIANT_SYNC.md": "4.0.0 B8a variant version sync ledger (BASE_VERSION=4.0.1, BASE_COMMIT=6ed4b2d, MAX_BEHIND_MINOR=1) checked by base_sync_check.py --sync",
     ".github/workflows/deepseek-adapter.yml": "CI for the DeepSeek adapter: selftest_deepseek.py and base_sync_check.py against the base release in BASE_VERSION, Windows and Ubuntu on Python 3.9 and 3.12; a file of its own so selftest.yml stays the base's"
   },
   "variant_rules": {

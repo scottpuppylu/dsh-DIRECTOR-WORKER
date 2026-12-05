@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`dsh-DIRECTOR-WORKER` `4.0.0+ds.9`）跟隨基板 `4.0.0`（凍結 commit `80942a9`，含 B9a～B9e）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`dsh-DIRECTOR-WORKER` `4.0.1+ds.10`）跟隨基板 `4.0.1`（公開發版 commit `6ed4b2d`，即標籤 `v4.0.1`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -11,8 +11,8 @@ python -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版號�
 下面三行由工具讀，格式照抄，只改值：
 
 ```text
-BASE_VERSION = 4.0.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 80942a928a292932ab186033e331911cbc8a4cd6       # 合併進來的基板 commit（7～40 位 hex）
+BASE_VERSION = 4.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
+BASE_COMMIT = 6ed4b2dafda83a5b9153a2f59626f2f2b49f09a9   # 合併進來的基板 commit（7～40 位 hex）
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 
@@ -26,9 +26,9 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 | 基板檔 | 為什麼要改 |
 |---|---|
-| `README.md` | DeepSeek Harness 變體說明頁（`4.0.0+ds.9`、系列表、新增／沿用／拿掉／跨變體借用／安裝，配合 24 KB 必讀鏈上限） |
+| `README.md` | DeepSeek Harness 變體說明頁（`4.0.1+ds.10`、系列表、新增／沿用／拿掉／跨變體借用／安裝，配合 24 KB 必讀鏈上限） |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
-| `VERSION` | 變體版號 `4.0.0+ds.9`（接續 `3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `VERSION` | 變體版號 `4.0.1+ds.10`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 | `tools/selftest.py` | 只改 `test_onboarding_v210` 與 `PO_PAGE_WANTED` 兩處 README 檢查句（DSH 沒有 Claude 待決頁網頁、不用 `docs/11`） |
 
 ## 從別的變體借的做法

@@ -103,7 +103,8 @@ the reply's root session counted as the Director when the reply goes to the PO (
 `STEP guard: OK|ERROR|SKIP|INVALID`. A stop_gate block (or its repeat for the same reply), a lang_check ERROR or a
 guard ERROR is FAIL, with one NEXT line per rule; --message-file with no session filter has no log to guard (SKIP
 and a NEXT line, the verdict unchanged). The reset time is RESET_AT UNKNOWN (DeepSeek publishes none), so the wake
-step is a 30-minute poll that the user schedules.
+step is a 30-minute poll; the Director schedules the wake itself with schedule_create (the start prompt's point 6
+is the user's explicit request; not tried on a live DSH).
 
   python -I -X utf8 adapters/deepseek/dsh_audit.py closeout --session <Director session id> --config director_work.json
       [other session filters] [--events FILE ...]
@@ -1331,8 +1332,10 @@ CLOSEOUT_NEXT = {
            "BLOCKED_ON_PO in the reply or the todo file, the usage stop line, all done)",
     "N17": "record the next wake for every window: python -I -X utf8 tools/stop_gate.py wake --window 5h --reset "
            "UNKNOWN --write [--config CFG] (and --window week); DeepSeek publishes no reset time, so it is RESET_AT: "
-           "UNKNOWN and a poll every 30 minutes, and the wake itself is for the user to schedule with the system "
-           "scheduler (or to ask DSH for schedule_create)",
+           "UNKNOWN and a poll every 30 minutes; then schedule the wake yourself with schedule_create (target "
+           "this_session, DTSTART = WAKE_AT, RRULE COUNT=1): the start prompt's point 6 is the user's explicit "
+           "request. If DSH refuses, ask the user for one line in chat, then schedule; only without the schedule "
+           "tools ask for the system scheduler",
     "N13": "paste the real output in a ``` block or name a file that exists (log, evidence record), then run closeout "
            "again",
     "N2": "a request or dispatch went out: record WAKE_AT (or a timer) to check its ACK",

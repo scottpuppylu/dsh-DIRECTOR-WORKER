@@ -1,4 +1,4 @@
-r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 4.0.0+ds.9).
+r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 4.0.1+ds.10).
 
   python -I -X utf8 adapters/deepseek/selftest_deepseek.py [--only NAME,NAME] [--verbose] [--keep]
 
@@ -626,7 +626,7 @@ def ds_version_serial(tmp):
     expect("heading not the version", "ds_version", 1, "check", "--repo", head, says="DS_VERSION: FAIL")
     (ok / "BASE_VERSION").unlink()
     expect("no BASE_VERSION", "ds_version", 2, "check", "--repo", ok, says="DS_VERSION: INVALID")
-    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=4.0.0+ds.9", "DS_VERSION: PASS"])
+    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=4.0.1+ds.10", "DS_VERSION: PASS"])
     return "ds.8 / +ds.9 PASS; ds.1 / tag above / +ds tag / base mismatch / heading FAIL; missing file INVALID"
 
 
@@ -847,7 +847,7 @@ def usage_numbers(tmp):
     require(data.get("quota", {}).get("reset_at") == "UNKNOWN" and data["quota"]["percent"] is None
             and data["quota"]["poll_minutes"] == 30, f"quota: {data.get('quota')}")
     expect("quota line", "dsh_usage", 0, "--cache-root", cache, "--sessions-root", sessions,
-           says="USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=請使用者用系統排程")
+           says="USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=總監用schedule_create排(開始提示詞第6點)")
     bad = tmp / "bad_cache"
     write(bad / "session-22222222-2222-4222-8222-222222222222.json", json.dumps({"version": 7, "record": {
         "identity": {"formatVersion": 7, "createdAt": 1700000000000, "cwd": "/home/dw/proj"},
@@ -1053,7 +1053,8 @@ def audit_closeout(tmp):
     msg = write(folder / "later.txt", CLOSEOUT_LATER)
     first = ["closeout", "--message-file", msg, "--config", conf, "--session-id", "t-open"]
     expect("open todo", "dsh_audit", 1, *first,
-           says=["STEP stop_gate: BLOCK", "N16:", "N17:", "--reset UNKNOWN", "CLOSEOUT: FAIL", "DSH has no hook"])
+           says=["STEP stop_gate: BLOCK", "N16:", "N17:", "--reset UNKNOWN", "CLOSEOUT: FAIL", "DSH has no hook",
+                 "schedule the wake yourself with schedule_create"])
     expect("open todo again", "dsh_audit", 1, *first, says=["STEP stop_gate: REPEAT", "CLOSEOUT: FAIL"])
     closeout_folder(folder, todo_done=True)
     done = write(folder / "done.txt", CLOSEOUT_DONE)
@@ -1594,6 +1595,60 @@ def verify_dsh_run_unittest(tmp):
     require(code == 0 and lines and lines[-1].startswith("OK"), f"test_verify_dsh_run exit {code}: {tail(out)}")
     ran = [line for line in out.splitlines() if line.startswith("Ran ")]
     return ran[-1] if ran else "OK"
+
+
+@test
+def wake_no_manual(tmp):
+    """Unreleased (no manual steps, WO_AGY_DSH_NO_MANUAL_STEPS): the N17 wake is scheduled by the Director with
+    schedule_create, not by the user. The start prompt holds the user's advance request (point 6, schedule_create,
+    this_session, WAKE_AT, RESUME_STATE), the adapter README's N17 row says the Director schedules it and that the
+    advance request is not tried yet (未實測) with the chat and system-scheduler fallbacks, dsh_usage's quota line and
+    closeout's N17 NEXT name schedule_create, and nothing still tells the user to schedule it as the main path. Each
+    check is fed a broken copy too."""
+    start = (REPO / "README.md").read_text(encoding="utf-8")
+    adapter = (HERE / "README.md").read_text(encoding="utf-8")
+    usage = (HERE / "dsh_usage.py").read_text(encoding="utf-8")
+    audit = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    NL = chr(10)  # read_text gives LF line ends on every OS
+
+    def problems(start, adapter, usage, audit):
+        found = []
+        prompt = start.split("```text", 1)[-1].split("```", 1)[0]
+        point6 = prompt.split(NL + "6. ", 1)[-1] if NL + "6. " in prompt else ""
+        for word in ("我事先明確要求", "schedule_create", "this_session", "WAKE_AT", "RESUME_STATE", "不用再問我"):
+            if word not in point6:
+                found.append(f"start prompt point 6 lacks {word}")
+        row = next((line for line in adapter.splitlines() if line.startswith("| **N17")), "")
+        for word in ("總監自己用 `schedule_create`", "開始提示詞第 6 點", "未實測"):
+            if word not in row:
+                found.append(f"adapter README N17 row lacks {word}")
+        if "請使用者用系統排程" in row:
+            found.append("adapter README N17 row still tells the user to schedule")
+        section = adapter.split("## 額度、重置時間、喚醒", 1)[-1].split(NL + "## ", 1)[0]
+        for word in ("未實測", "ask_user_question", "系統排程", "COUNT=1", "target: this_session"):
+            if word not in section:
+                found.append(f"adapter README wake section lacks {word}")
+        quota_line = usage.split(NL + "QUOTA_LINE = ", 1)[-1][:300] if NL + "QUOTA_LINE = " in usage else ""
+        if "wake=請使用者用系統排程" in quota_line or "schedule_create" not in quota_line:
+            found.append("dsh_usage quota line does not name schedule_create")
+        n17 = audit.split('"N17":', 1)[-1].split('"N13":', 1)[0]
+        if "schedule_create" not in n17 or "point 6" not in n17:
+            found.append("closeout N17 NEXT does not name schedule_create and the start prompt's point 6")
+        return found
+
+    bad = problems(start, adapter, usage, audit)
+    require(not bad, "; ".join(bad))
+    mutants = {
+        "no point 6": (start.replace(NL + "6. 我事先明確要求", NL + "6. 我"), adapter, usage, audit),
+        "row back to the user": (start, adapter.replace("喚醒由總監自己用 `schedule_create`", "喚醒寫成「請使用者用系統排程」，"), usage, audit),
+        "not marked untried": (start, adapter.replace("未實測", "已實測"), usage, audit),
+        "quota line back": (start, adapter, usage.replace("wake=總監用schedule_create排", "wake=請使用者用系統排程"), audit),
+        "closeout back": (start, adapter, usage, audit.replace("schedule the wake yourself with schedule_create",
+                                                               "ask the user to schedule the wake")),
+    }
+    missed = [name for name, args in mutants.items() if not problems(*args)]
+    require(not missed, f"mutants not caught: {missed}")
+    return f"checks ok, {len(mutants)} mutants caught"
 
 
 def main(argv=None):

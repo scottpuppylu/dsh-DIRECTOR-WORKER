@@ -1,4 +1,4 @@
-# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 4.0.0+ds.9）
+# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 4.0.1+ds.10）
 
 這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 README「沿用上游」）。
 裝到專案時放在 `<REPO>/DIRECTOR/adapters/deepseek/`，基板工具在 `<REPO>/DIRECTOR/tools/`：DSH 工具先找自己的資料夾，再找兩層上的 `tools/`。
@@ -44,7 +44,7 @@
 | **N7 危險指令** | 基板 `runtime.danger`（D01–D06）：事前 `dsh_guard.py --config director_work.json --command ...`（勸告式），事後 `dsh_audit.py guard --config director_work.json`（`✗ ERROR DANGER [Dxx]`，exit 1）。同一份設定、同一套基板函式。 |
 | **N13 回報要附實際輸出** | 在基板 `stop_gate.py` 裡，`dsh_audit.py closeout` 會跑它。 |
 | **N16 沒理由不准停** | 同上：最後回覆說要收工、待辦沒做完、又不是三種合法情況，closeout 就 FAIL，印 NEXT。第二次同一則回覆是 REPEAT，在 Claude Code 只提醒，這裡照樣 FAIL（沒有卡死問題：DSH 本來就不會被它擋住）。 |
-| **N17 喚醒鏈** | 同上，重置時間讀不到，所以基板 `stop_gate.py wake` 給 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT`。DSH 不能自己叫醒一個停下的 session（見「額度、重置時間、喚醒」），喚醒寫成「請使用者用系統排程」。 |
+| **N17 喚醒鏈** | 同上，重置時間讀不到，所以基板 `stop_gate.py wake` 給 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT`。喚醒由總監自己用 `schedule_create`（`target: this_session`）在 `WAKE_AT` 排：開始提示詞第 6 點就是使用者事先的明確要求，不再叫使用者自己排（見「額度、重置時間、喚醒」；DSH 認不認這種事先要求**未實測**，不認時的退路也寫在那裡）。 |
 | **B7 接點** | 呼叫工具前（`hook_guard.py --hook pre-tool`）、回覆結束（`stop_gate.py --hook stop`）、規則載入（`doctor.py --rules-load-record`）：DSH 都沒有對應事件，本平台不支援。替代：`dsh_guard.py`／`dsh_audit.py guard` 呼叫同一支 `hook_guard` 的函式；`dsh_audit.py closeout` 把最後回覆組成 Stop hook 同款 stdin JSON 餵 `stop_gate.py --hook stop --hook-format json`；規則載入改讀 DSH 自己的指令外掛紀錄（`dsh_doctor.py --rules-load`，`--record-out` 轉成基板格式）。 |
 | **N18 只有效能測試排隊** | 照基板 PERF／FUNC 分類。`selftest_deepseek.py` 全部是 FUNC（不量效能），可以和別人一起跑；基板全套 selftest 照基板規矩（拿 dwlock／重工作鎖）。 |
 | **預設裝在專案層級** | `install_deepseek.py` 只寫 `<REPO>/DIRECTOR/`；本變體沒有任何使用者層級的設定要裝（DSH 沒有 hook 可以裝），所以不問要不要裝到使用者層級。 |
@@ -52,7 +52,13 @@
 ## 額度、重置時間、喚醒（R-13、N3、N17；查證結果）
 
 - **額度百分比、重置時間：NOT_AVAILABLE。** DeepSeek API 是預付餘額制。官方 API 文件「Get User Balance」（`GET /user/balance`，api-docs.deepseek.com）只回 `is_available` 和餘額；「Rate Limit」頁只寫併發限制和 429，沒有百分比、視窗或重置時間。DSH 桌面版（本機 0.2.2-rc.5 安裝包）的紀錄只有每一步的 token 數，額度用完時只有「沒有可用餘額，請儲值」的對話框。所以一律 `USAGE_UNKNOWN`／`RESET_AT: UNKNOWN`，每 30 分鐘輪詢，不用猜的數字。
-- **排程喚醒：NOT_AVAILABLE（給本流程用）。** DSH 有 `schedule_create` 工具，但它自己的系統提示寫明只能在使用者明確要求時建立或修改排程；總監不能自己排。DSH 也不能叫醒已經停下的 session。所以喚醒寫成「請使用者用系統排程」（例如 Windows 工作排程器在 `WAKE_AT` 時間開 DSH）。
+- **排程喚醒：總監自己排（開始提示詞事先要求；未實測）。** 出處同上（本機 0.2.2-rc.5 安裝包 `resources/app.asar` 裡 `dsh-tool-schedule` 的說明）：
+  - `schedule_create(title, prompt, rrule, target)` 到點把 `prompt` 當成「使用者送來的排程訊息」送進目標 session；`target: this_session` 就是叫醒總監自己這個 session。桌面版要開著才會到點；停機後只補送最近一次。只有根 session 能用，子代理呼叫會被拒。
+  - 工具政策只有一句：「Only create or modify scheduled tasks at the user's explicit request」。開始提示詞第 6 點是使用者自己貼的話，寫明要總監在 `WAKE_AT` 用 `schedule_create` 排喚醒，所以總監照做，不再另外問。
+  - 做法：`stop_gate.py wake` 寫好 `WAKE_AT` 後，`schedule_create` 一次（`rrule` 兩行：`DTSTART` = `WAKE_AT`，要寫 UTC 結尾 `Z` 或 `TZID`；`RRULE:FREQ=DAILY;COUNT=1` 是只叫一次；`target: this_session`；`prompt` 寫「讀 DIRECTOR/RESUME_STATE.md 接續」），再用 `schedule_list` 確認並記進 `GUARDS.md`。
+  - **未實測**：模型會不會把開始提示詞當成這條政策要的明確要求，要在真的 DSH 帳號跑過才知道（會花 DeepSeek 餘額，本版沒跑）。
+  - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 排程工具不在（`minimal` 預設）或桌面版不會開著時，才請使用者用系統排程（例如 Windows 工作排程器在 `WAKE_AT` 開 DSH）。
+  - 餘額用完不是時間到就會好：要 PO 自己儲值（付費），喚醒只是到時再試。
 
 ## 權限（DW6；查證結果）
 
@@ -96,4 +102,4 @@ DSH 有實驗性的 hook 橋外掛（`@deepseek-ai/dsh-hooks-claude-code`）這�
 
 ## 版本
 
-本資料夾和 repo 同版：`VERSION` 是 `4.0.0+ds.9`，`BASE_VERSION` 是 `4.0.0`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。
+本資料夾和 repo 同版：`VERSION` 是 `4.0.1+ds.10`，`BASE_VERSION` 是 `4.0.1`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。

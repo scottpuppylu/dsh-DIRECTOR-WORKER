@@ -4,6 +4,37 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
+## 4.0.1+ds.10 — 2026-12-05
+
+這一版接著 4.0.0+ds.9，合三件事：跟上基板 4.0.1（PATCH，公開發版 commit `6ed4b2d`，標籤 `v4.0.1`）；GitHub 自動測試的修正（4.0.0+ds.9 的基板共用測試流程在 GitHub 的 Windows 測試機上失敗，DeepSeek adapter 流程是綠的，本機全過）；工單 WO_AGY_DSH_NO_MANUAL_STEPS（PO：「不要讓使用者多做事情」）：N17 的喚醒不再叫使用者自己去系統排程，改由總監自己排。
+
+### 跟上基板 4.0.1（CI runner 修正）
+
+- 基板 4.0.1 的 `tools/container/run_worker.sh`、`tools/container/worker_clone.sh` 逐位元組帶進來；`tools/selftest.py` 是本變體的覆寫（只改 README 兩處問句），照基板 4.0.0 到 4.0.1 的差異逐行改過，和基板 4.0.1 仍只差那兩處。修了什麼見 `CHANGELOG-upstream.md` 的 4.0.1 一節：Git Bash 暫存資料夾改用 `cygpath -m "$TEMP"`、container 測試用 `os.path.samefile` 比資料夾、B8g 突變測試只在 PATH 找程式、dns_allow 要 UDP 和 TCP 都綁得到。CI 修正還沒發版時暫時加的兩個 container 覆寫拿掉，現在和基板相同。
+- `BASE_VERSION` 改成 4.0.1，`VARIANT_SYNC.md` 的 `BASE_COMMIT` 改成 `6ed4b2d`，`CHANGELOG-upstream.md` 換成基板 4.0.1 的；`README.md`、`CHANGELOG.md`、`VERSION`、`tools/selftest.py` 四個覆寫照基板 4.0.1 重審（基板只改了版號、系列表、CHANGELOG 和上面的測試修正），`base_sha256` 換新。
+- 版本字樣（`adapters/deepseek/README.md`、`selftest_deepseek.py` 開頭與「this repo」那一項的期待值、`VARIANT_SYNC.md`）改成 `4.0.1+ds.10`；記錄某項功能從哪一版開始的註解照舊寫 `4.0.0+ds.9`。
+- 根目錄 README 系列表改成目前版號：基板 `4.0.1`、cld `4.0.1+cld.4`、dsh `4.0.1+ds.10`、cdx `4.0.1+cdx.16`、agy `4.0.1+agy.9`。
+
+### 免手動（WO_AGY_DSH_NO_MANUAL_STEPS）
+
+PO：「不要讓使用者多做事情」。N17 的喚醒不再叫使用者自己去系統排程，改由總監自己排。
+
+- 開始提示詞加第 6 點：使用者事先明確要求「要停下等額度或等 worker 回報時，你自己用 schedule_create（target this_session）在 WAKE_AT 排一次喚醒，醒來先讀 RESUME_STATE 接續；這件事不用再問我」。DSH 的工具規則是「只有使用者明確要求才建排程」，這句就是那個要求。
+- `adapters/deepseek/README.md`：N17 那一列與「排程喚醒」改成總監自己用 `schedule_create` 排（rrule 兩行：`DTSTART` 用 `WAKE_AT`（UTC `Z` 或 `TZID`）、`RRULE:FREQ=DAILY;COUNT=1`；排好用 `schedule_list` 核對）。DSH 認不認「事先的要求」**未實測**（要 DeepSeek 帳號與餘額）；不認時的退路：① `ask_user_question` 請使用者在對話回一句再排；② 沒有排程工具（`minimal` 預設）或桌面版不會開著時，才請使用者用系統排程。`DSH_OPERATIONS.md`、`DSH_USER_GUIDE.md` 同步。
+- `dsh_usage.py` 額度行改成 `wake=總監用schedule_create排(開始提示詞第6點)`（JSON `quota.wake` 同）；`dsh_audit.py closeout` 的 N17 NEXT 改成叫總監自己排，DSH 拒絕才在對話問使用者一句。
+- `selftest_deepseek.py` 新增 `wake_no_manual`（開始提示詞第 6 點、N17 列、喚醒段的未實測與兩條退路、額度行、closeout NEXT；5 個 mutation）；`usage_numbers`、`audit_closeout` 跟著改期待值。
+- 小白必讀鏈仍 PASS 且留 ≥ 1,024 B。
+- 還要人做的（原因見 `build/REPORT_agy_dsh_no_manual.md`）：DeepSeek 餘額用完要 PO 自己儲值；DSH 不認事先要求時，使用者要在對話回一句。
+
+### 遷移
+
+- 從 4.0.0+ds.9 升上來：基板 4.0.1 不用做任何事（見 `CHANGELOG-upstream.md` 的 4.0.1「遷移」）。要總監自己排喚醒，開始提示詞要有第 6 點那句事先要求；DSH 不認時照退路做。
+
+### 對齊初衷
+
+- 成品要真的對（初衷 5）：測試在 GitHub 自動測試和本機都要真的測到，不放寬比對。
+- PO：「不要讓使用者多做事情」：喚醒由總監自己排，不叫使用者去系統排程。
+
 ## 4.0.0+ds.9 — 2026-12-05
 
 起點＝dsh 3.0.0-ds.8（commit 0c2494b）。這一版是 dsh 的 4.0.0：合併基板 4.0.0（分支 v4-base：先合 4.0.0 候選 cd64615，再合最後凍結 05401d3，之後再合凍結 8fc76ba：B8e～B8g，再合凍結 564826f：B9a～B9c，再合凍結 8505dd2：B9d，再合凍結 80942a9：B9e），再把基板 4.0.0 的新規則接到 DSH 上。DSH 沒有 hook，所以基板靠 hook 即時擋的事，在這裡都是「開工前自己跑閘門＋收工前自己跑檢查＋事後稽核」；`adapters/deepseek/README.md` 每一項都寫了在 DSH 上怎麼做、做不到什麼。

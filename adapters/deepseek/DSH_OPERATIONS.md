@@ -33,7 +33,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | worker 回報 | worker 自己用 `send_message` 傳給總監，或做完一輪後 DSH 送完成通知 | 完成通知會帶最後結論；要它繼續就用 `send_message`。 |
 | 讀用量與上下文 | `python -I -X utf8 <D>/adapters/deepseek/dsh_usage.py --project-dir <REPO>`（<REPO>＝總監 session 啟動資料夾；單一工作線用 `--session <agent>`；加 `--json` 給程式讀）；GUI：每個回合可展開 token usage、composer 的用量統計、Settings → General → Performance & usage | 沒有 `get_usage` 工具。數字是從 session 紀錄算的，量不到記 UNKNOWN，不當成 0；帳號餘額只在 GUI 的帳號頁（模型讀不到）。DeepSeek 沒有官方額度百分比和重置時間，最後一行固定 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m`（4.0.0，出處見 `README.md`）。 |
 | 調 worker 的模型/effort | 開子代理時帶 `reasoning_effort`（總監自己的由 PO 在 GUI 設定） | 不能中途改。要換 effort 就開接班子代理，交接靠 `RESUME_STATE.md`，並在 `ACTIVE_WORKSTREAMS.md` 記新 effort。 |
-| 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。4.0.0：總監不自己排；重置時間讀不到，喚醒寫「請使用者用系統排程」（`stop_gate.py wake` 給 `RESET_AT: UNKNOWN`、30 分鐘後的 `WAKE_AT`）。 |
+| 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。重置時間讀不到（`stop_gate.py wake` 給 `RESET_AT: UNKNOWN`、30 分鐘後的 `WAKE_AT`）。免手動：開始提示詞第 6 點是 PO 事先的明確要求，總監自己用 `schedule_create`（`target: this_session`、`COUNT=1`）在 `WAKE_AT` 排喚醒；DSH 不認時先在對話請 PO 回一句再排，排程工具不在才請 PO 用系統排程（`README.md`「額度、重置時間、喚醒」，未實測）。 |
 | PO 待決 | `ask_user_question`（一次一題到三題，選項各一句說明）＋本機帳 `DIRECTOR/PO_PENDING.md` | 沒有 Claude 的私人頁面、置頂、留言叫醒。答案記回 `PO_PENDING.md` 的 `ANSWER`；聊天只說「待決帳新增 OD-xx」。 |
 | 要 PO 看圖挑 | 先把成品截圖用 markdown 圖放在同一則訊息，再用 `ask_user_question` 問 A/B | `ask_user_question` 的選項只有文字與說明，不能放圖；`present` 檔案卡回合結束後才出現，不能當成 PO 已先看到。 |
 | 成品給 PO 看 | `present({files:[{path, description}]})`；就在聊天附圖 | 一次 1～2 個最重要的檔（上限 8）；檔案卡在回合結束後出現在右側 sidebar，可預覽圖片；`present` 只宣告成品，不會替你判斷對不對。子代理做的成品要由**總監自己**呼叫 `present` 才會被宣告。 |
@@ -71,7 +71,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 - **量用量**：`dsh_usage.py --since <建置日>` 看專案相關 session 的 tokens 與上下文壓力；GUI 對照看目前 session。
 - **核對動作**：worker 交件後 `dsh_audit.py build`，再把 `RAN:` 的聲明用 `report_vs_audit.py` 對一次。
 - **待決問題**：一次最多三題，每題給選項和建議；PO 在 GUI 回答，總監把原文寫進 `PO_PENDING.md` 再處理。
-- **排程喚醒**：只有 PO 明確要求才建；建完用 `schedule_list` 記進 `GUARDS.md`。
+- **排程喚醒**：只有 PO 明確要求才建（開始提示詞第 6 點就是喚醒的事先要求）；建完用 `schedule_list` 記進 `GUARDS.md`。
 
 ## DSH 實機注意（2026-11-14 試跑踩到的；2.2.5-ds.5 從 docs/13 搬來）
 
@@ -122,7 +122,7 @@ PO 選做：系統提示裡約 61K 字元是卡片元件說明（`## 可用组�
 - 子代理不能中途改模型或 effort；只能開接班人。
 - 子代理預設全工具，不能 per-child 只給讀取；reviewer 限制靠指示與事後核對。
 - 沒有 hooks，命令層級的自動阻擋做不到；只能靠沙箱模式、核准政策、工單範圍、事後 audit。
-- 排程工具只給 PO 明確要求的用途，且只有總監（根 session）能用。
+- 排程工具只給 PO 明確要求的用途（開始提示詞第 6 點的喚醒算），且只有總監（根 session）能用。
 - 沒有容器 worker、沒有外掛專案級開關、沒有記憶索引檔。
 - DSH 版本更新可能改工具名與 GUI 路徑；不確定時以工具說明與 `dsh_doctor.py` 的結果為準。
 
