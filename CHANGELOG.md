@@ -1,8 +1,61 @@
 # CHANGELOG（dshdw：DIRECTOR-WORK 的 DeepSeek Harness 版）
 
-這是變體自己的紀錄。版號在 `VERSION`（變體版號＝上游版號＋`-ds.N`），帶著的基板版號在 `BASE_VERSION`，基板的完整 CHANGELOG 逐位元組放在 `CHANGELOG-upstream.md`。升級時兩份都讀：基板的「遷移」照做，再照這份做變體自己的步驟。版號規則（MAJOR／MINOR／PATCH）和基板相同。
+這是變體自己的紀錄。版號在 `VERSION`（變體版號＝上游版號＋`+ds.N`；4.0.0 以前發的版本是 `-ds.N`），帶著的基板版號在 `BASE_VERSION`，基板的完整 CHANGELOG 逐位元組放在 `CHANGELOG-upstream.md`。升級時兩份都讀：基板的「遷移」照做，再照這份做變體自己的步驟。版號規則（MAJOR／MINOR／PATCH）和基板相同。
 
-**序號只往上加**（PO 2026-11-28）：`-ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
+**序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
+
+## 4.0.0+ds.9 — 2026-12-05
+
+起點＝dsh 3.0.0-ds.8（commit 0c2494b）。這一版是 dsh 的 4.0.0：合併基板 4.0.0（分支 v4-base：先合 4.0.0 候選 cd64615，再合最後凍結 05401d3，之後再合凍結 8fc76ba：B8e～B8g，再合凍結 564826f：B9a～B9c，再合凍結 8505dd2：B9d，再合凍結 80942a9：B9e），再把基板 4.0.0 的新規則接到 DSH 上。DSH 沒有 hook，所以基板靠 hook 即時擋的事，在這裡都是「開工前自己跑閘門＋收工前自己跑檢查＋事後稽核」；`adapters/deepseek/README.md` 每一項都寫了在 DSH 上怎麼做、做不到什麼。
+
+版號照基板 4.0.0 的新寫法：新發行用 `+ds.N`，所以是 `4.0.0+ds.9`。已發布的 `-ds.N`（例如 3.0.0-ds.8）照舊，序號接著走；`ds_version.py` 兩種都認得，新版還用 `-` 時印提醒。3.0.0-ds.9 沒有發行。
+
+### 新增（只有這個變體有）
+
+- `dsh_dispatch.py` 4.0.0 閘門（B）：pause 旗標在（N1）、派工提示詞第一行不是 `LANG:`（P-LANG）、`round_check --across` 第 4 輪沒有根因研究（DW6 輪數）、用量到停止線又是重工作（N3，基板 `usage_line.py`）時不印 GO；每條都印原因和 NEXT。selftest `dispatch_gates_400`（4 個 mutation）。
+- `dsh_audit.py closeout`（C）：取 session 最後一則回覆，組成 Stop hook 同款 stdin JSON 餵基板 `stop_gate.py --hook stop`（N2／N13／N16／N17），給 PO 的回覆再跑 `lang_check.py --po`；任一 FAIL 就收工 FAIL、印 NEXT。selftest `audit_closeout`（4 個 mutation）。合併最後凍結後再補（總監裁定 3）：closeout 也跑 `guard`（選了 session 紀錄時；只給 `--message-file` 就是 SKIP），有 ERROR（危險指令、總監寫檔）收工就 FAIL，印 NEXT；給 PO 的根 session 算總監。selftest `audit_closeout_guard`（2 個 mutation，其中一個是把 closeout 裡的 guard 拿掉）。
+- `dsh_audit.py guard`（D）：事後用基板 `hook_guard.py` 的同一套函式和同一份設定（`runtime.danger` D01–D06、`runtime.roles`）查紀錄裡的指令：`✗ ERROR DANGER [Dxx]`、`✗ ERROR DIRECTOR_WRITE [DW6]`，exit 1。selftest `audit_guard`（3 個 mutation）。
+- `agents_section.py`（E，N10）：`AGENTS_PROJECT_SECTION.md` 改成從基板 `templates/AGENTS.md` 產生（基板段落一字不改，只換 repo 位址，後面加 293 B 的 DSH 段，上限 400 B）；`--check` 不同就 exit 1，`--write` 重寫；同樣輸入同樣輸出。selftest `agents_section`（2 個 mutation）。
+- `dsh_doctor.py --rules-load`（F，N11）：讀 DSH 內建指令外掛在每個 session 開頭留的 AGENTS.md SHA-1，和現在的檔比：沒有 → `RULES_LOAD_MISSING`（exit 1），不同 → `RULES_LOAD_STALE`，查不到 → `RULES_LOAD_UNKNOWN`。selftest `doctor_rules_load`（3 個 mutation）。補做（裁定 4，程式 28 行）：`--record-out DIR` 把查過的 session 寫成基板 `doctor.py --rules-load` 讀的 `sessions.jsonl`／`rules_load.jsonl`（`runtime.rules_load` 預設欄位），基板 doctor 就查得到；是事後轉檔，不是即時紀錄。selftest `doctor_rules_load_record`（1 個 mutation）。
+- `dsh_guard.py` 4.0.0（G，DW6）：`--config` 讀基板 `runtime.danger`／`runtime.roles`；`DW_SESSION_ROLE=director` 時寫檔（`--write-path`）和改 repo 的 git 指令印 `DW6 director_write`。只提醒，不攔。selftest `guard_runtime`（3 個 mutation）。
+- `dsh_usage.py` 額度行（H，R-13／N3／N17）：最後一行 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=請使用者用系統排程 (NOT_AVAILABLE ...)`，JSON 多 `quota`。出處寫在 `adapters/deepseek/README.md`「額度、重置時間、喚醒」。
+
+### 行為改變
+
+- 開 worker 前 `dsh_dispatch.py` 多四道閘門；派工提示詞第一行一定要是 `LANG: <語言>`，以前不用。
+- `AGENTS_PROJECT_SECTION.md` 內容換成基板 4.0.0 共同規則段落（N10）；舊的 DSH 細節（TASK REPORT、PO_PENDING、恢復、收工）搬到 `adapters/deepseek/README.md`「DSH 專屬做法」。
+- `dsh_guard.py` 的 `--command` 不再是必填（可以只給 `--write-path`）；沒有 `--config`、`--write-path`、`DW_SESSION_ROLE=director` 時行為和 ds.8 一樣。
+- 根目錄 README 縮短，讓小白必讀鏈加上總監段落後在 24,576 B 內。
+
+### 遷移
+
+1. 照基板 `CHANGELOG-upstream.md` 4.0.0 的遷移做（N10 共同規則、N13、DW6 設定）。
+2. 重新裝轉接層：`install_deepseek.py install --to <專案>/DIRECTOR --execute`。
+3. 專案 `AGENTS.md` 最上方的總監段落換成新的 `AGENTS_PROJECT_SECTION.md`（原內容一字不刪）。
+4. 總監 session 設環境變數 `DW_SESSION_ROLE=director`；`director_work.json` 的 `runtime.roles.director_may_write` 列總監可以寫的路徑（例如 `**/DIRECTOR/**`）。
+5. 派工提示詞第一行加 `LANG: <語言>`；收工前跑 `dsh_audit.py closeout --session <總監 session id> --config director_work.json`（裡面也跑 guard，只查這個 session 和它的子代理）。
+
+### 已裁定（總監 2026-12-05）
+
+- 版號：`4.0.0+ds.9`（基板 4.0.0 的 `+` 寫法），不交付 3.0.0-ds.9。
+- 實驗性 hook 橋外掛（`@deepseek-ai/dsh-hooks-claude-code`）：要改使用者層設定，本版不用，NOT_VERIFIED。
+- DW6 事後 ERROR 由 `dsh_audit.py guard` 判，基板 `gate_check.py` 不改；`closeout` 也跑 guard。
+- 規則載入紀錄：用 `dsh_doctor.py --rules-load --record-out` 轉成基板格式。
+
+### 發版前複審修正（總監裁定 2026-12-05）
+
+- P1-1：`closeout` 的 guard 只查被檢查回覆的那個 session 和它的子代理（子代理由 `subagent/catalog`、projection 的 parent、子代理的 `parentSession` 找，最多 8 層），不再查紀錄裡所有歷史 session 和別的專案。收工指令寫成 `--session <總監 session id> --config director_work.json`。selftest `closeout_scope`（3 個 mutation）。
+- P2-1：`dsh_dispatch.py --timeout` 不是有限數、不大於 0 或超過 86400 秒都是參數錯誤（exit 2），不再印 Traceback。selftest `dispatch_timeout_values`。
+- P2-5：`--events` 也照 `--session` 篩選。
+- P1-2（總監跑唯讀 git 指令被判 DW6）：基板 B9a 已修（`hook_guard.git_change`），合入基板凍結 564826f 後補 dsh 端測試 selftest `director_readonly_git`：列 branch／tag、`stash list`、`worktree list`、`config --get`／`--list`、`notes list`、`show-ref`、`remote -v` 在 `dsh_guard.py`（`DW_SESSION_ROLE=director`）是 OK，`dsh_audit.py guard` 算 `director_write=0`，closeout PASS；開新分支、打 tag、`stash push`、`worktree add`、`config KEY VALUE` 仍是 DW6（2 個 mutation：放回 B9a 以前的判法）。
+- P2-2：現行版號一律寫成 `4.0.0+ds.9`（7 個檔）；已發布的 `3.0.0-ds.8` 等舊版號照留。
+- P2-3：README 系列表改成這一批的版號：基板 `4.0.0`、`4.0.0+cld.3`、`4.0.0+ds.9`、`4.0.0+cdx.14`、`4.0.0+agy.8`。
+- 新增根目錄 `VARIANT_SYNC.md`（變體版本同步表，`base_sync_check.py --sync` 讀）：`BASE_VERSION = 4.0.0`、`BASE_COMMIT` 指向合入的基板凍結 commit（現在 80942a9）、`MAX_BEHIND_MINOR = 1`，〈覆寫〉表和 `BASE_SYNC.json` 一致。
+
+對齊初衷：
+1. 幫到誰：用 DeepSeek Harness 的總監和 PO。基板 4.0.0 靠 hook 即時擋的規則（語言、收工、危險指令、總監不改檔、用量），在 DSH 上改成開工前閘門加事後稽核，並寫清楚哪些只是提醒、哪些查得到。
+2. Desktop：DSH 桌面版每個 session 讀專案 `AGENTS.md`；每輪多的步驟只有「派工提示詞第一行寫 `LANG:`」和「收工前跑 `dsh_audit.py closeout`」。
+3. 服務的初衷：硬線靠工具，不靠文字；查不到的數字標 UNKNOWN／NOT_AVAILABLE，不猜；一個基板加轉接層，基板段落從基板範本產生，不各自分岔。
 
 ## 3.0.0-ds.8 — 2026-11-28
 

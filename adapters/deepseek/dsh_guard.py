@@ -14,6 +14,15 @@ secret-file read rules (cat .env, type ~/.ssh/id_rsa, ...); mcp / Write-Edit pat
 not evaluated here. A few always-forbidden git/process patterns from hook_guard.py are built in (reset --hard,
 git clean, bare git stash, branch/tag/worktree delete, killing processes by name).
 
+4.0.0+ds.9 (D, G; DW6 and N7 from the base 4.0.0 B7): with --config FILE, --write-path PATH (repeat) or the
+environment variable DW_SESSION_ROLE=director, the base tools/hook_guard.py --hook pre-tool checks run too, with the
+same functions and the runtime block of FILE (the defaults without it): runtime.danger (D01-D06, rule id D0n) on the
+command and the written paths, and, for a director session, every write (rule DW6, category director_write:
+runtime.roles.identity_env, DW_SESSION_ROLE by default; director_may_write lists what it may still write). The
+director session sets DW_SESSION_ROLE=director for the commands it runs and checks a file before writing it with
+--write-path. Still advisory: DSH runs the write tools without asking this tool; the after-the-fact check is
+dsh_audit.py guard.
+
 Exit codes: 0 clean, 1 remind (default; one warning line on stdout, the command still runs), 2 block when --mode block
 (or when the pause flag exists: then every command is refused, always). 2 also when the rules file cannot be read.
 
@@ -414,11 +423,57 @@ def strictest(hits):
     return sorted(hits, key=key)[0] if hits else None
 
 
+def load_hook_guard():
+    """The base tools/hook_guard.py as a module (its 4.0.0 B7 functions: danger rules, director writes)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dsh_guard_hook_guard", tool_file("hook_guard.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def director_env_set():
+    """True when DW_SESSION_ROLE (the base default runtime.roles.identity_env) says director."""
+    return os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director"
+
+
+def runtime_hits(config, command, write_paths, shell, cwd, home):
+    """4.0.0+ds.9 (D, G): what base hook_guard.py --hook pre-tool would decide for this command and these file
+    writes, with the runtime block of config: runtime.danger (N7, D01-D06) and, when this session is the director
+    (DW6: runtime.roles.identity_env, DW_SESSION_ROLE=director by default, or its session id listed), every write.
+    ([(decision, rule, category, reason)], [rule problem]); raises ValueError for an unreadable config."""
+    hook = load_hook_guard()
+    settings, _ = hook.load_runtime().load_runtime(config)
+    rules, problems = hook.danger_rules(settings.get("danger") or {})
+    roles = dict(settings.get("roles") or {})
+    calls = [{"tool_name": "PowerShell" if shell == "powershell" else "Bash", "tool_input": {"command": command},
+              "cwd": cwd, "session_id": os.environ.get("DW_SESSION_ID", "")}] if command else []
+    calls += [{"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}, "cwd": cwd,
+               "session_id": os.environ.get("DW_SESSION_ID", "")} for path in write_paths]
+    hits = []
+    for call in calls:
+        lines, written, call_cwd, gits = hook.call_facts(call, list(roles.get("write_tools") or []) + ["Write"])
+        if hook.is_director(call, roles):
+            what = hook.director_write(roles, written, gits, call_cwd, home)
+            if what:
+                hits.append(("deny", "DW6", "director_write", f"{what}: this session is the director "
+                             "(runtime.roles); the Director dispatches and reviews, a worker changes files"))
+        hit = hook.danger_hit(rules, lines, written, call_cwd, home)
+        if hit:
+            hits.append(("deny", hit["id"], "danger", f"{hit['what']}: {hit['reason']}"))
+    return hits, problems
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--command", required=True, help="the shell command to check (one line)")
+    ap.add_argument("--command", help="the shell command to check (one line)")
+    ap.add_argument("--write-path", action="append", default=[], help="4.0.0+ds.9: a file about to be written or "
+                    "edited (repeat); checked with the runtime rules (director writes, runtime.danger paths)")
+    ap.add_argument("--config", help="4.0.0+ds.9: director_work.json whose runtime.danger / runtime.roles the base "
+                    "hook_guard.py checks also apply (they apply too, with the defaults, when DW_SESSION_ROLE=director "
+                    "or --write-path is given)")
     ap.add_argument("--mode", choices=MODES, default="remind",
                     help="remind (default): exit 1 with one warning; block: exit 2 (still only advisory)")
     ap.add_argument("--profile", choices=PROFILES, default="worker", help="which decision of each rule applies")
@@ -430,12 +485,14 @@ def main(argv=None):
     ap.add_argument("--cwd", help="folder relative paths are read from (default: the current folder)")
     ap.add_argument("--json", action="store_true", help="print one JSON object instead of a warning line")
     a = ap.parse_args(argv)
+    if not a.command and not a.write_path:
+        ap.error("give --command, --write-path or both")
     cwd = a.cwd or os.getcwd()
     home = rule_path(str(pathlib.Path.home()), None)
     rules_path = pathlib.Path(a.rules).expanduser() if a.rules else tool_file("guard_rules.json")
     paused = bool(a.pause_flag) and pathlib.Path(a.pause_flag).expanduser().exists()
     result = {"tool": "dsh_guard", "version": 1, "advisory": True, "mode": a.mode, "profile": a.profile,
-              "shell": a.shell, "command": a.command, "cwd": cwd, "paused": paused}
+              "shell": a.shell, "command": a.command, "write_paths": a.write_path, "cwd": cwd, "paused": paused}
     exit_code = 0
     if paused:
         result.update(hit=True, decision="deny", rule=None, category="pause", reason=PAUSE_REASON,
@@ -447,9 +504,17 @@ def main(argv=None):
         except ValueError as error:
             print(f"NOT_RUN dsh_guard: {error}", file=sys.stderr)
             return 2
-        command = re.sub(r"[\d*]?>&(\d+|-)", " ", a.command)  # 2>&1 joins streams, it is not a redirect
+        command = re.sub(r"[\d*]?>&(\d+|-)", " ", a.command or "")  # 2>&1 joins streams, it is not a redirect
         commands = list(simple_commands(command, a.shell))
         hits = builtin_hits(commands) + rule_hits(data, commands, cwd, home, a.profile)
+        if a.config or a.write_path or director_env_set():  # 4.0.0+ds.9 (D, G): the base runtime checks
+            try:
+                extra, problems = runtime_hits(a.config, a.command, a.write_path, a.shell, cwd, home)
+            except ValueError as error:
+                print(f"NOT_RUN dsh_guard: {error}", file=sys.stderr)
+                return 2
+            hits += extra
+            result["runtime"] = {"config": a.config, "director": director_env_set(), "rule_problems": problems}
         top = strictest(hits)
         if top is None:
             result.update(hit=False, decision="none", rule=None, category=None, reason=None, exit_code=0)

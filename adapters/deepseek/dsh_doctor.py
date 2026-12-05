@@ -19,6 +19,19 @@ Checks:
   git               git on PATH (needed by the evidence / scope / trace tools, not by the DSH readers)
   tools             the required DSH-edition tools exist in tools/; removed Claude-only tools are gone
   docs / templates  the edition's docs and templates folders are present (WARN while they are being rewritten)
+  rules_load        4.0.0+ds.9 (N11), with --project: every DSH session of that folder has its AGENTS.md in DSH's
+                    instruction baseline; NOT_VERIFIED (RULES_LOAD_UNKNOWN) without --project
+
+  python -I -X utf8 dsh_doctor.py --rules-load [--project DIR] [--last 20] [--sessions-root DIR] [--events F ...]
+DSH has no rule-load hook event (base doctor.py --rules-load-record cannot be wired). Its built-in agent-instructions
+plugin does record the load: one user/message per session (root and subagent) with data.source.kind
+"agent-instructions", baseline true, and changes [{action, path "AGENTS.md", digest = SHA-1 of the file's UTF-8
+text}]. --rules-load reads the newest --last sessions whose cwd is the project (Node), or --events plain JSONL files:
+no AGENTS.md there is `✗ ERROR RULES_LOAD_MISSING <session>`; a digest that is not the file's text now is
+`~ WARN RULES_LOAD_STALE` (the file changed after the session read it); no AGENTS.md, no session or no Node is
+`~ WARN RULES_LOAD_UNKNOWN`. Last line `RULES_LOAD: OK sessions=n stale=k|MISSING k of n|UNKNOWN`; exit 1 on
+MISSING, else 0. Only the project-root AGENTS.md (change path exactly "AGENTS.md", session cwd = the project) is
+checked; a session started in a sub-folder is not counted.
 
 Exit codes: 0 no FAIL, 1 any FAIL, 2 the check itself cannot run. --json prints the checks as JSON.
 
@@ -32,6 +45,7 @@ Without --licenses-only each license is one `licenses` check (OK, or WARN for ex
 """
 import argparse
 import datetime
+import hashlib
 import json
 import pathlib
 import re
@@ -319,6 +333,126 @@ def license_items(path, today, days=3):
     return out
 
 
+# ---------------------------------------------------------------- 4.0.0+ds.9 (F, N11): rule-load check
+# DSH has no rule-load hook event, so the base doctor.py --rules-load-record cannot be wired. What DSH does keep: its
+# built-in @deepseek-ai/dsh-agent-instructions plugin puts the project AGENTS.md into the session as one durable
+# user/message (the "baseline") whose data.source is {"kind": "agent-instructions", "baseline": true, "changes":
+# [{"action": "set", "path": "AGENTS.md", "digest": <SHA-1 of the exact UTF-8 file text>}]}; later messages of the
+# same kind carry "replace" / "remove" changes. That is the load record this check reads. 4.0.0+ds.9 (E):
+# --record-out DIR converts it, after the fact, into the two files the base doctor.py --rules-load reads.
+RULE_FILE = "AGENTS.md"
+INSTRUCTIONS_KIND = "agent-instructions"
+
+
+def file_digests(path):
+    """The SHA-1 values DSH can have recorded for this rule file: the UTF-8 text, and the text without a BOM."""
+    text = pathlib.Path(path).read_bytes().decode("utf-8")
+    return {hashlib.sha1(item.encode("utf-8")).hexdigest() for item in (text, text.lstrip("\ufeff"))}
+
+
+def loaded_rules(events, rule_file=RULE_FILE):
+    """(state, digest) of rule_file in one session's events, from DSH's agent-instructions messages: "none" (no such
+    message), "absent" (the file is not in them, or the last change removed it) or "set" (digest may be None)."""
+    seen, latest = False, None
+    for event in events:
+        if event.get("type") != "user/message":
+            continue
+        data = event.get("data") or {}
+        source = data.get("source") or (data.get("message") or {}).get("source")
+        if not isinstance(source, dict) or source.get("kind") != INSTRUCTIONS_KIND:
+            continue
+        seen = True
+        for change in source.get("changes") or []:
+            if isinstance(change, dict) and change.get("path") == rule_file:
+                latest = change
+    if not seen:
+        return "none", None
+    if latest is None or latest.get("action") == "remove":
+        return "absent", None
+    return "set", latest.get("digest")
+
+
+def rules_load_sessions(args, project):
+    """[(session id, depth, events)] to check: the --events files (plain JSONL), else the newest --last DSH session
+    logs whose header cwd is the project folder (Node decodes them)."""
+    found = []
+    if args.events:
+        for name in args.events:
+            path = pathlib.Path(name)
+            events, _ = dsh.parse_jsonl(path.read_text(encoding="utf-8-sig"))
+            header = next((e for e in events if e.get("type") == "session"), {})
+            found.append((header.get("id") or path.stem, header.get("delegationDepth", 0), events))
+        return found
+    root = pathlib.Path(args.sessions_root).expanduser() if args.sessions_root else dsh.default_sessions_root()
+    sessions = sorted(dsh.list_session_files(root), key=lambda item: -item.mtime)
+    headers = dsh.decode_headers([item.path for item in sessions])
+    wanted = dsh.norm_path(project)
+    for item in sessions:
+        header = headers.get(str(item.path), (None, []))[0] or {}
+        if header.get("cwd") and dsh.norm_path(header["cwd"]) == wanted:
+            events, _ = dsh.read_events(item.path)
+            found.append((header.get("id") or item.session_id, header.get("delegationDepth", 0), events))
+            if len(found) >= args.last:
+                break
+    return found
+
+
+def write_records(folder, rows):
+    """4.0.0+ds.9 (E): the checked sessions as the files the base doctor.py --rules-load reads (the runtime.rules_load
+    default fields): sessions.jsonl = every checked session, rules_load.jsonl = the sessions whose baseline holds
+    AGENTS.md, one line each as --rules-load-record writes it. Both files are written anew on each run."""
+    folder = pathlib.Path(folder)
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, keep in (("sessions.jsonl", ("set", "absent", "none")), ("rules_load.jsonl", ("set",))):
+            with open(folder / name, "w", encoding="utf-8", newline="\n") as stream:
+                for session_id, state, digest in rows:
+                    if state in keep:
+                        record = {"session_id": session_id, "agent_id": "", "file_path": RULE_FILE}
+                        if name == "rules_load.jsonl":
+                            record.update({"digest": digest or "", "source": "dsh agent-instructions"})
+                        stream.write(json.dumps({**record, "recorded_at": now}, ensure_ascii=False) + "\n")
+    except OSError as error:
+        return f"~ WARN RULES_LOAD_RECORD not written: {type(error).__name__}: {error}"
+    loaded = sum(1 for row in rows if row[1] == "set")
+    return f"RECORDS sessions={len(rows)} loaded={loaded} -> {folder.name}/sessions.jsonl, rules_load.jsonl"
+
+
+def rules_load_check(args):
+    """(exit, lines) of --rules-load: every checked session (root and subagent) has the project AGENTS.md in DSH's
+    instruction baseline. MISSING is exit 1; a load of older text is a WARN (STALE); no way to tell is UNKNOWN, exit 0
+    (the same last line as the base doctor.py --rules-load)."""
+    project = pathlib.Path(args.project or ".").expanduser().resolve()
+    rule = project / RULE_FILE
+    if not rule.is_file():
+        return 0, [f"~ WARN RULES_LOAD_UNKNOWN no {RULE_FILE} in {project.name or project}", "RULES_LOAD: UNKNOWN"]
+    try:
+        current = file_digests(rule)
+        sessions = rules_load_sessions(args, project)
+    except (OSError, UnicodeDecodeError, dsh.DshError) as error:
+        return 0, [f"~ WARN RULES_LOAD_UNKNOWN {type(error).__name__}: {str(error)[:200]}", "RULES_LOAD: UNKNOWN"]
+    if not sessions:
+        return 0, ["~ WARN RULES_LOAD_UNKNOWN no DSH session of this project to check", "RULES_LOAD: UNKNOWN"]
+    lines, missing, stale, rows = [], 0, 0, []
+    for session_id, depth, events in sessions:
+        state, digest = loaded_rules(events)
+        rows.append((session_id, state, digest))
+        if state != "set":
+            missing += 1
+            why = "no agent-instructions message" if state == "none" else f"{RULE_FILE} is not in it"
+            lines.append(f"✗ ERROR RULES_LOAD_MISSING {session_id} depth={depth}: {why} (DSH did not load the rules)")
+        elif digest and digest not in current:
+            stale += 1
+            lines.append(f"~ WARN RULES_LOAD_STALE {session_id} depth={depth}: loaded {RULE_FILE} sha1 {digest[:8]}, "
+                         f"the file is now {sorted(current)[0][:8]} (changed after the session read it)")
+    if getattr(args, "record_out", None):
+        lines.append(write_records(args.record_out, rows))
+    if missing:
+        return 1, lines + [f"RULES_LOAD: MISSING {missing} of {len(sessions)}"]
+    return 0, lines + [f"RULES_LOAD: OK sessions={len(sessions)} stale={stale}"]
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -334,7 +468,18 @@ def main(argv=None):
     ap.add_argument("--license-days", type=int, default=3, help="warn when fewer days than this are left (default 3)")
     ap.add_argument("--licenses-only", action="store_true", help="run only the --licenses check (no DSH needed)")
     ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the date to count from
+    ap.add_argument("--rules-load", action="store_true", help="4.0.0+ds.9 (N11): run only the check that every "
+                    "DSH session of --project has its AGENTS.md in DSH's instruction baseline")
+    ap.add_argument("--project", help="--rules-load: the project folder (default: the current folder)")
+    ap.add_argument("--events", nargs="+", help="--rules-load: plain JSONL event files instead of the DSH logs")
+    ap.add_argument("--last", type=int, default=20, help="--rules-load: newest sessions to check (default 20)")
+    ap.add_argument("--record-out", metavar="DIR", help="--rules-load, 4.0.0+ds.9: also write sessions.jsonl and "
+                    "rules_load.jsonl in DIR, the format the base doctor.py --rules-load reads (runtime.rules_load)")
     a = ap.parse_args(argv)
+    if a.rules_load:  # 4.0.0+ds.9 (F, N11)
+        code, lines = rules_load_check(a)
+        print("\n".join(lines))
+        return code
     today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
     if a.licenses_only:  # 2.3.0 (N6): the same lines as upstream doctor.py --licenses-only
         if not a.licenses:
@@ -375,6 +520,12 @@ def main(argv=None):
     add("tools", check_tools(tools_dir))
     add("docs", check_folder("docs", edition_root / "docs", 8))
     add("templates", check_folder("templates", edition_root / "templates", 5))
+    if a.project:  # 4.0.0+ds.9 (N11): the --rules-load lines, as one WARN check (the base plain doctor does too)
+        code, lines = rules_load_check(a)
+        add("rules_load", ("WARN" if code or "UNKNOWN" in lines[-1] else "OK", "; ".join(lines)[-600:]))
+    else:
+        add("rules_load", ("NOT_VERIFIED", "RULES_LOAD_UNKNOWN: pass --project DIR to read DSH's instruction "
+                           "baseline of its sessions (or run --rules-load)"))
     if a.licenses:  # 2.3.0 (N6)
         try:
             for status, name, detail in license_items(a.licenses, today, a.license_days):

@@ -1,4 +1,4 @@
-r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 3.0.0-ds.8).
+r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 4.0.0+ds.9).
 
   python -I -X utf8 adapters/deepseek/selftest_deepseek.py [--only NAME,NAME] [--verbose] [--keep]
 
@@ -12,6 +12,7 @@ exit 0 only when nothing failed. Standard library only, Python 3.9 or later.
 import argparse
 import contextlib
 import importlib.util
+import hashlib
 import io
 import json
 import os
@@ -241,8 +242,16 @@ def director(folder, approve=True, order=ORDER):
     return d
 
 
+def prompt(folder, first="LANG: zh-Hant-TW"):
+    """A dispatch prompt whose first line is `first` (P-LANG: the LANG line dsh_dispatch.py --prompt wants)."""
+    return write(pathlib.Path(folder) / "prompt.md", first + "\n請照工單 WO-001 施工。\n")
+
+
 def stub_tools(folder):
-    """folder/ with stand-ins for spec_gate.py, gate_check.py and worktree.py."""
+    """folder/ with stand-ins for spec_gate.py, gate_check.py and worktree.py, and the real base round_check.py,
+    usage_line.py and _runtime.py (the 4.0.0 gates run those for real)."""
+    for name in ("round_check.py", "usage_line.py", "_runtime.py"):
+        write(pathlib.Path(folder) / name, (BASE_TOOLS / name).read_text(encoding="utf-8"))
     lines = {"spec_gate": "SPEC_GATE: PASS",
              "gate_check": f"  DISPATCH WO-001 rev=1 sha={SHA}",
              "worktree": "WORKER_WORKTREE: " + str(pathlib.Path(folder).parent / "wt" / "WO-001") + " branch=wt/WO-001"}
@@ -309,19 +318,48 @@ def dispatch_blocks(tmp):
     empty = (tmp / "empty_tools")
     empty.mkdir()
     expect("no base tools", "dsh_dispatch", 1, order, "--tools-dir", empty, says="BLOCKED step=order reason=tool_missing")
+    lang = ["--prompt", prompt(tmp)]
     raw = director(tmp / "draft", approve=False)
-    expect("spec gate not approved", "dsh_dispatch", 1, raw / "orders" / "WO-001.md",
+    expect("spec gate not approved", "dsh_dispatch", 1, raw / "orders" / "WO-001.md", *lang,
            says=["STEP spec_gate: FAIL", "DSH_DISPATCH: BLOCKED step=spec_gate"], lacks="STEP hash")
     write(raw / "BRIEF.md", BRIEF.replace("- 狀態：LOCKED", "- 狀態：DRAFT"))
-    expect("draft brief", "dsh_dispatch", 1, raw / "orders" / "WO-001.md", says="BLOCKED step=spec_gate")
-    out = expect("approved brief", "dsh_dispatch", 0, order,
+    expect("draft brief", "dsh_dispatch", 1, raw / "orders" / "WO-001.md", *lang, says="BLOCKED step=spec_gate")
+    out = expect("approved brief", "dsh_dispatch", 0, order, *lang,
                  says=["STEP spec_gate: PASS exit=0", "STEP hash: PASS exit=0 dispatch_lines=1",
                        "DSH_DISPATCH: GO order=WO-001 rev=1 sha=", "worktree=none", "LOG: DISPATCH WO-001 rev=1 sha=",
-                       "NEXT: subagent"], lacks="BLOCKED")
+                       "| lang=zh-Hant-TW", "NEXT: subagent"], lacks="BLOCKED")
     write(d / "BRIEF.md", BRIEF.replace("依到場時間排序", "依姓名排序"))
-    expect("brief changed after approve", "dsh_dispatch", 1, order, says="BLOCKED step=spec_gate")
+    expect("brief changed after approve", "dsh_dispatch", 1, order, *lang, says="BLOCKED step=spec_gate")
     return "order / missing / no tools / not approved / draft / changed blocked; approved GO (" + \
         out.split("sha=")[1][:12] + ")"
+
+
+@test
+def dispatch_timeout_values(tmp):
+    """4.0.0+ds.9 review P2-1: dsh_dispatch.py --timeout nan / inf / -inf / 0 / over one day is an argument error
+    (exit 2, the usage line, no Traceback, no GO); 86400 is taken. One mutant is caught (the old `<= 0` check lets
+    nan and inf through to a Traceback)."""
+    order = write(tmp / "DIRECTOR" / "orders" / "WO-001.md", ORDER)
+    for value in ("nan", "inf", "-inf", "0", "86401"):
+        expect(f"--timeout {value}", "dsh_dispatch", 2, order, f"--timeout={value}",
+               says="--timeout must be a number of seconds above 0", lacks=["Traceback", "DSH_DISPATCH: GO"])
+    code, out = run("dsh_dispatch", order, "--timeout", "86400")
+    require(code != 2 and "--timeout must" not in out and "Traceback" not in out,
+            f"--timeout 86400 refused (exit {code}): {tail(out)}")
+    source = (HERE / "dsh_dispatch.py").read_text(encoding="utf-8")
+    old = "if not math.isfinite(a.timeout) or not 0 < a.timeout <= TIMEOUT_MAX:"
+    require(source.count(old) == 1, "mutant: the timeout check is not in dsh_dispatch.py once")
+    module = load(HERE / "dsh_dispatch.py", "selftest_dsh_dispatch_timeout_mutant",
+                  source.replace(old, "if a.timeout <= 0:"))
+    caught = 0
+    for value in ("nan", "inf"):
+        try:
+            code, out = call_main(module, order, f"--timeout={value}")
+        except (ValueError, OverflowError):
+            code = None
+        caught += code != 2
+    require(caught == 2, f"mutant (old <= 0 check) not caught: {caught} of 2 values differ")
+    return "nan / inf / -inf / 0 / 86401 exit 2, 86400 taken, 1 mutant caught"
 
 
 @test
@@ -334,7 +372,7 @@ def dispatch_no_exit_code(tmp):
     write(tmp / "DIRECTOR" / "BRIEF.md", BRIEF)
     repo = tmp / "repo"
     repo.mkdir()
-    base = ["--tools-dir", stubs, "--repo", repo]
+    base = ["--tools-dir", stubs, "--repo", repo, "--prompt", prompt(tmp)]
     out = expect("stubs all ok", "dsh_dispatch", 0, order, *base, says=["DSH_DISPATCH: GO order=WO-001 rev=1",
                                                                         "worktree=" + str(tmp / "wt" / "WO-001")])
     cases = [
@@ -371,14 +409,136 @@ def dispatch_worktree(tmp):
     git(repo, "add", "README.md")
     git(repo, "commit", "-q", "-m", "init")
     d = director(tmp / "dir")
-    out = expect("dispatch --repo", "dsh_dispatch", 0, d / "orders" / "WO-001.md", "--repo", repo,
+    lang = ["--prompt", prompt(tmp)]
+    out = expect("dispatch --repo", "dsh_dispatch", 0, d / "orders" / "WO-001.md", "--repo", repo, *lang,
                  "--root", tmp / "wt", says=["STEP worktree: PASS exit=0", "DSH_DISPATCH: GO order=WO-001"])
     where = out.split("worktree=")[-1].split()[0] if "worktree=" in out else ""
     require(where and where != "none" and pathlib.Path(where).is_dir(), f"no worktree folder {where!r}: {tail(out)}")
     require("wt/wo-001" in git(repo, "branch", "--list").lower(), "no branch wt/wo-001")
     expect("dispatch --repo again (the worktree exists)", "dsh_dispatch", 1, d / "orders" / "WO-001.md", "--repo",
-           repo, "--root", tmp / "wt", says="BLOCKED step=worktree")
+           repo, *lang, "--root", tmp / "wt", says="BLOCKED step=worktree")
     return "worktree made; a second open blocks"
+
+
+ROUNDS_STUDY = """# ROOT_CAUSE_STUDY
+## SET 1
+| item | test conditions | reference conditions |
+|---|---|---|
+| light | studio | stadium |
+WHERE: the shader reads the wrong normal map
+ALTERNATIVES: a ready asset; another method
+DECISION: switch to the ready asset
+"""
+
+
+def rounds_folder(folder, line, continues=None, study=False):
+    """folder/RESUME_STATE.md with one FIX_ROUNDS line (and CONTINUES_ROUNDS_OF, a study file when asked)."""
+    folder = pathlib.Path(folder)
+    head = f"CONTINUES_ROUNDS_OF = {continues}\n" if continues else ""
+    write(folder / "RESUME_STATE.md", f"# RESUME_STATE\n{head}FIX_ROUNDS:\n- {line}\n")
+    if study:
+        write(folder / "ROOT_CAUSE_STUDY.md", ROUNDS_STUDY)
+    return folder
+
+
+def usage_json(folder, pct):
+    """A usage file in the base statusline shape (dsh_usage.py writes this shape when limits are configured)."""
+    return write(pathlib.Path(folder) / f"usage_{pct}.json",
+                 json.dumps({"rate_limits": {"five_hour": {"used_percentage": pct},
+                                             "seven_day": {"used_percentage": 1}}}))
+
+
+@test
+def dispatch_gates_400(tmp):
+    """dsh_dispatch.py 4.0.0 gates (no hook on DSH, so no GO): the pause flag (default PAUSE beside orders/ and
+    --pause-flag), a prompt without LANG first (no --prompt, an empty prompt, LANG on line 2), an order that continues
+    rounds without --rounds, round_check --across at round 4 with no study, usage at the stop line with heavy work
+    (HEAVY_RESOURCE filled in, an unfilled <...>, --heavy) and an unreadable usage config. Each blocked case prints its
+    reason and a NEXT line. GO: light work at the stop line (NOTE), unknown usage (USAGE_UNKNOWN), round 4 with a
+    study. Mutants of the four checks are caught."""
+    d = director(tmp / "ok")
+    order = d / "orders" / "WO-001.md"
+    lang = ["--prompt", prompt(tmp)]
+    go = "DSH_DISPATCH: GO order=WO-001"
+    write(d / "PAUSE", "user paused for the night\n")
+    expect("pause flag", "dsh_dispatch", 1, order, *lang, says=["BLOCKED step=pause reason=paused (user paused",
+                                                               "NEXT: wait until the user lifts the pause"], lacks=go)
+    (d / "PAUSE").unlink()
+    flag = write(tmp / "elsewhere" / "PAUSE", "x\n")
+    expect("--pause-flag", "dsh_dispatch", 1, order, *lang, "--pause-flag", flag, says="BLOCKED step=pause", lacks=go)
+    expect("no --prompt", "dsh_dispatch", 1, order, says=["BLOCKED step=lang reason=no_prompt", "NEXT: write `LANG:"],
+           lacks=["STEP spec_gate", go])
+    expect("empty prompt", "dsh_dispatch", 1, order, "--prompt", write(tmp / "empty.md", "\n\n"),
+           says="BLOCKED step=lang reason=prompt_empty", lacks=go)
+    late = write(tmp / "late.md", "請照工單施工。\nLANG: zh-Hant-TW\n")
+    expect("LANG not first", "dsh_dispatch", 1, order, "--prompt", late, says="BLOCKED step=lang reason=no_LANG_line",
+           lacks=go)
+    expect("missing prompt file", "dsh_dispatch", 1, order, "--prompt", tmp / "nope.md",
+           says="BLOCKED step=lang reason=prompt_unreadable", lacks=go)
+    expect("LANG first", "dsh_dispatch", 0, order, *lang, says=["STEP pause: PASS", "STEP lang: PASS lang=zh-Hant-TW",
+                                                               "STEP rounds: SKIP", "STEP usage: UNKNOWN", go])
+
+    follow = director(tmp / "follow", order=ORDER.replace("GOVERNANCE     = Standard",
+                                                          "GOVERNANCE     = Standard\nCONTINUES_ROUNDS_OF = hair"))
+    forder = follow / "orders" / "WO-001.md"
+    expect("continues without --rounds", "dsh_dispatch", 1, forder, *lang,
+           says=["BLOCKED step=rounds reason=no_rounds", "NEXT: write the root-cause study"], lacks=go)
+    old = rounds_folder(tmp / "r_old", "hair: round=3 set=1 study=NONE")
+    new = rounds_folder(tmp / "r_new", "hair: round=4 set=2 study=NONE", continues="hair")
+    expect("round 4 without study", "dsh_dispatch", 1, forder, *lang, "--rounds", old, new,
+           says=["STEP rounds: FAIL exit=1", "BLOCKED step=rounds"], lacks=go)
+    new_ok = rounds_folder(tmp / "r_new_ok", "hair: round=4 set=2 study=ROOT_CAUSE_STUDY.md", continues="hair",
+                           study=True)
+    expect("round 4 with study", "dsh_dispatch", 0, forder, *lang, "--rounds", old, new_ok,
+           says=["STEP rounds: PASS exit=0", go])
+
+    stop, low = usage_json(tmp, 90), usage_json(tmp, 10)
+    heavy = director(tmp / "heavy", order=ORDER.replace("GOVERNANCE     = Standard",
+                                                        "GOVERNANCE     = Standard\nHEAVY_RESOURCE = GPU 30 分鐘"))
+    horder = heavy / "orders" / "WO-001.md"
+    expect("stop line, heavy order", "dsh_dispatch", 1, horder, *lang, "--usage-file", stop,
+           says=["STEP usage: STOP exit=1 heavy=yes", "BLOCKED step=usage reason=stop_line_heavy",
+                 "NEXT: no new heavy work"], lacks=go)
+    expect("low usage, heavy order", "dsh_dispatch", 0, horder, *lang, "--usage-file", low,
+           says=["STEP usage: OK exit=0 heavy=yes", go])
+    expect("stop line, --heavy", "dsh_dispatch", 1, order, *lang, "--usage-file", stop, "--heavy",
+           says="reason=stop_line_heavy (--heavy)", lacks=go)
+    unfilled = director(tmp / "unfilled", order=ORDER.replace(
+        "GOVERNANCE     = Standard", "GOVERNANCE     = Standard\nHEAVY_RESOURCE = <無 | 需先 TEST REQUEST>"))
+    expect("stop line, unfilled HEAVY_RESOURCE", "dsh_dispatch", 1, unfilled / "orders" / "WO-001.md", *lang,
+           "--usage-file", stop, says="HEAVY_RESOURCE not filled in", lacks=go)
+    light = director(tmp / "light", order=ORDER.replace("GOVERNANCE     = Standard",
+                                                        "GOVERNANCE     = Standard\nHEAVY_RESOURCE = 無"))
+    expect("stop line, light order", "dsh_dispatch", 0, light / "orders" / "WO-001.md", *lang, "--usage-file", stop,
+           says=["heavy=no (HEAVY_RESOURCE=無)", "NOTE usage STOP", go])
+    expect("unknown usage", "dsh_dispatch", 0, horder, *lang, "--usage-file", tmp / "no_usage.json",
+           says=["USAGE_UNKNOWN", "STEP usage: UNKNOWN", go])
+    expect("bad config", "dsh_dispatch", 1, order, *lang, "--config", write(tmp / "bad.json", "{"),
+           says="BLOCKED step=usage reason=usage_line gave no result", lacks=go)
+
+    source = (HERE / "dsh_dispatch.py").read_text(encoding="utf-8")
+    mutants = [
+        ("pause ignored", "    if flag.exists():\n", "    if False:\n",
+         lambda: (write(d / "PAUSE", "x\n"), dict(args=[order, *lang])), "step=pause"),
+        ("any first line", "got = LANG_LINE.match(line.strip())", "got = LANG_LINE.match('LANG: x')",
+         lambda: (None, dict(args=[order, "--prompt", late])), "step=lang"),
+        ("rounds exit ignored", 'if status(code) != "PASS":\n            return blocked("rounds"',
+         'if False:\n            return blocked("rounds"',
+         lambda: (None, dict(args=[forder, *lang, "--rounds", old, new])), "step=rounds"),
+        ("heavy ignored", "    if state == \"STOP\" and heavy:", "    if state == \"STOP\" and not heavy:",
+         lambda: (None, dict(args=[horder, *lang, "--usage-file", stop])), "step=usage"),
+    ]
+    for label, old_text, new_text, setup, want in mutants:
+        require(source.count(old_text) == 1, f"mutant {label}: the text is not in dsh_dispatch.py once")
+        (d / "PAUSE").unlink() if (d / "PAUSE").exists() else None
+        _, case = setup()
+        real, _ = call_main(load(HERE / "dsh_dispatch.py", "selftest_dsh_dispatch_real"), *case["args"])
+        module = load(HERE / "dsh_dispatch.py", "selftest_dsh_dispatch_mutant", source.replace(old_text, new_text))
+        code, out = call_main(module, *case["args"])
+        require(real == 1, f"mutant {label}: the real tool did not block this case (exit {real})")
+        require(code != 1 or want not in out, f"mutant {label} not caught: {tail(out)}")
+    (d / "PAUSE").unlink() if (d / "PAUSE").exists() else None
+    return f"pause x2 / lang x4 / rounds x2 / usage x4 blocked with NEXT; 5 GO cases; {len(mutants)} mutants caught"
 
 
 def director_fixture(folder):
@@ -428,10 +588,10 @@ def setup_check(tmp):
     return "pass + missing / empty / garbage / no INDEX / two PENDING_METHOD / RESUME failed"
 
 
-def version_repo(folder, version, headings, tags=()):
+def version_repo(folder, version, headings, tags=(), base="3.0.0"):
     repo = git_repo(folder)
     write(repo / "VERSION", version + "\n")
-    write(repo / "BASE_VERSION", "3.0.0\n")
+    write(repo / "BASE_VERSION", base + "\n")
     write(repo / "CHANGELOG.md", "# CHANGELOG\n\n" + "".join(f"## {h} — 2026-11-28\n\nx\n\n" for h in headings))
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "v")
@@ -444,11 +604,17 @@ def version_repo(folder, version, headings, tags=()):
 def ds_version_serial(tmp):
     """ds_version.py: the serial continues (PO 2026-11-28): 3.0.0-ds.8 after 2.6.0-ds.7 passes, 3.0.0-ds.1 fails, a
     serial not above a tag fails, a VERSION not on BASE_VERSION fails, a missing file is INVALID (exit 2); `next`
-    prints the next serial. This repo's own VERSION passes."""
+    prints the next serial in the base 4.0.0 (B8a) form +ds.N. 4.0.0+ds.9 after 3.0.0-ds.8 passes with no note, the
+    old -ds.N mark passes with a note, a +ds tag above fails. This repo's own VERSION passes."""
     ok = version_repo(tmp / "ok", "3.0.0-ds.8", ["3.0.0-ds.8", "2.6.0-ds.7", "2.5.0-ds.6"], tags=["v2.6.0-ds.7"])
     expect("ds.8 after ds.7", "ds_version", 0, "check", "--repo", ok, says="DS_VERSION: PASS")
     expect("ds.8 after ds.7 at HEAD", "ds_version", 0, "check", "--repo", ok, "--head", says="DS_VERSION: PASS")
-    expect("next", "ds_version", 0, "next", "--repo", ok, says="3.0.0-ds.9")
+    expect("next", "ds_version", 0, "next", "--repo", ok, says="3.0.0+ds.9")
+    plus = version_repo(tmp / "plus", "4.0.0+ds.9", ["4.0.0+ds.9", "3.0.0-ds.8"], tags=["v3.0.0-ds.8"], base="4.0.0")
+    expect("+ds.9 after -ds.8", "ds_version", 0, "check", "--repo", plus, says="DS_VERSION: PASS", lacks="old -ds")
+    expect("old mark noted", "ds_version", 0, "check", "--repo", ok, says=["old -ds.<N> mark", "DS_VERSION: PASS"])
+    plus_tag = version_repo(tmp / "plus_tag", "4.0.0+ds.9", ["4.0.0+ds.9"], tags=["v4.0.0+ds.10"], base="4.0.0")
+    expect("a +ds tag above", "ds_version", 1, "check", "--repo", plus_tag, says="DS_VERSION: FAIL")
     reset = version_repo(tmp / "reset", "3.0.0-ds.1", ["3.0.0-ds.1", "2.6.0-ds.7"])
     expect("ds.1 after ds.7", "ds_version", 1, "check", "--repo", reset, says="DS_VERSION: FAIL")
     tagged = version_repo(tmp / "tagged", "3.0.0-ds.8", ["3.0.0-ds.8", "2.6.0-ds.7"], tags=["v3.0.0-ds.9"])
@@ -460,8 +626,8 @@ def ds_version_serial(tmp):
     expect("heading not the version", "ds_version", 1, "check", "--repo", head, says="DS_VERSION: FAIL")
     (ok / "BASE_VERSION").unlink()
     expect("no BASE_VERSION", "ds_version", 2, "check", "--repo", ok, says="DS_VERSION: INVALID")
-    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=3.0.0-ds.8", "DS_VERSION: PASS"])
-    return "ds.8 PASS; ds.1 / tag above / base mismatch / heading FAIL; missing file INVALID"
+    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=4.0.0+ds.9", "DS_VERSION: PASS"])
+    return "ds.8 / +ds.9 PASS; ds.1 / tag above / +ds tag / base mismatch / heading FAIL; missing file INVALID"
 
 
 RELEASE_STUB = r'''import os, sys, time, pathlib
@@ -637,7 +803,7 @@ def install_adapter(tmp):
     gate = d / "tools" / "safety_gate.py"  # base review P2-1: the installed gate reads DIRECTOR/adapters/*/VARIANT.json
     expect("base tools only: standard", gate, 0, "--show", cwd=tmp, says="SAFETY strength=standard")
     expect("install", "install_deepseek", 0, "install", "--to", d, "--execute",
-           says="INSTALL_DEEPSEEK: DONE version=3.0.0-ds.8")
+           says="INSTALL_DEEPSEEK: DONE version=" + (REPO / "VERSION").read_text(encoding="utf-8").strip())
     expect("check", "install_deepseek", 0, "check", "--to", d, says="INSTALL_DEEPSEEK_CHECK: PASS")
     require((d / "adapters" / "deepseek" / "VARIANT.json").is_file(), "no DIRECTOR/adapters/deepseek/VARIANT.json")
     expect("installed: light", gate, 0, "--show", cwd=tmp,
@@ -661,7 +827,8 @@ def install_adapter(tmp):
 @test
 def usage_numbers(tmp):
     """dsh_usage.py: no sessions is NO_DATA (exit 2, never a zero count); a projection cache gives the prompt-side
-    tokens only (A1); a bad number in the cache is PARTIAL with a warning, not a number (D7)."""
+    tokens only (A1); a bad number in the cache is PARTIAL with a warning, not a number (D7). 4.0.0+ds.9 (H): the
+    quota percent and reset time are USAGE_UNKNOWN / RESET_AT: UNKNOWN with a 30-minute poll (text line and JSON)."""
     expect("no data", "dsh_usage", 2, "--sessions-root", tmp / "none_s", "--cache-root", tmp / "none_c",
            says="NO_DATA")
     cache, sessions = tmp / "cache", tmp / "sessions"
@@ -677,6 +844,10 @@ def usage_numbers(tmp):
     row = data["sessions"][0]
     require(row["lastPromptTokens"] == 1550 and row["input"] == 100 and row["output"] == 50 and not row["partial"],
             f"projection cache numbers: {row}")
+    require(data.get("quota", {}).get("reset_at") == "UNKNOWN" and data["quota"]["percent"] is None
+            and data["quota"]["poll_minutes"] == 30, f"quota: {data.get('quota')}")
+    expect("quota line", "dsh_usage", 0, "--cache-root", cache, "--sessions-root", sessions,
+           says="USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=請使用者用系統排程")
     bad = tmp / "bad_cache"
     write(bad / "session-22222222-2222-4222-8222-222222222222.json", json.dumps({"version": 7, "record": {
         "identity": {"formatVersion": 7, "createdAt": 1700000000000, "cwd": "/home/dw/proj"},
@@ -690,7 +861,7 @@ def usage_numbers(tmp):
     obj = json.loads(out.read_text(encoding="utf-8"))
     require(obj.get("partial") is True and obj["sessions"][0]["partial"] is True and obj.get("warnings"),
             f"partial not marked: {obj}")
-    return "NO_DATA exit 2; prompt tokens 1550; bad numbers PARTIAL"
+    return "NO_DATA exit 2; prompt tokens 1550; bad numbers PARTIAL; USAGE_UNKNOWN / RESET_AT: UNKNOWN"
 
 
 @test
@@ -825,6 +996,580 @@ def guard_rules(tmp):
     require(code == 2 and "pause" in out.lower(), f"pause flag exit {code}: {tail(out)}")
     expect("no pause flag", "dsh_guard", 0, "--command", "git status", "--pause-flag", tmp / "NO_PAUSE")
     return "status / push / block / force / pause"
+
+
+def closeout_folder(folder, todo_done=True):
+    """A director_work.json with runtime.stop_gate (todo / wake / state in folder) and the language block."""
+    write(folder / "RESUME_STATE.md", "# R\n\n## TODO\n- [" + ("x" if todo_done else " ") + "] merge the base\n")
+    conf = {"language": {"user": "zh-Hant-TW", "check": "po_error"},
+            "runtime": {"stop_gate": {"todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md",
+                                      "state_dir": ".dw_state"}}}
+    return write(folder / "director_work.json", json.dumps(conf))
+
+
+def session_events(folder, name, worker, calls, reply, start=1700000000000, parent=None, children=(), cwd=None,
+                   path=None):
+    """A plain JSONL DSH event file: the session header, one subagent/catalog per child id (as a parent names its
+    subagents), one tool/ptc-dispatch per (tool, arguments), one reply. start: the header time (ms); parent: the
+    header parentSession; path: write here instead of folder/<name>.jsonl."""
+    header = {"createdAt": start, "cwd": cwd or "/home/dw/fx", "id": f"session-fx-{name}", "seq": 0,
+              "time": start, "type": "session"}
+    if worker:
+        header.update({"origin": "subagent", "delegationDepth": 1})
+    if parent:
+        header["parentSession"] = parent
+    lines = [header]
+    for child in children:
+        lines.append({"seq": len(lines), "time": start + 500, "type": "subagent/catalog",
+                      "data": {"childId": child, "name": child.rsplit("-", 1)[-1], "label": "worker"}})
+    for number, (name_, arguments) in enumerate(calls, 1):
+        lines.append({"seq": len(lines), "time": start + 1000 * number, "type": "tool/ptc-dispatch",
+                      "data": {"arguments": arguments, "content": [{"type": "text", "text": "ok"}], "isError": False,
+                               "name": name_, "subCallId": f"s{number}"}})
+    lines.append({"seq": len(lines), "time": start + 1000 * len(lines), "type": "assistant/message",
+                  "data": {"message": {"role": "assistant", "content": [{"type": "reasoning", "text": "x"},
+                                                                         {"type": "text", "text": reply}]}}})
+    return write(path or folder / f"{name}.jsonl",
+                 "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+
+
+CLOSEOUT_DONE = ("收工：全部項目都已經處理完畢，也都逐一檢查過，結果寫在報告檔裡面，"
+                 "接下來沒有其他待辦事項，可以結束這一輪的工作了。")
+CLOSEOUT_LATER = "今天的工作先做到這裡，明天再繼續處理剩下的測試項目，目前合併已經完成並且檢查過沒有問題，其他的部分會再安排。"
+CLOSEOUT_EN = ("I merged the base into the branch today. The file list and the notes on each change are in the report, "
+               "ready for review by the director when there is time for it.")
+
+
+@test
+def audit_closeout(tmp):
+    """4.0.0+ds.9 (C): dsh_audit.py closeout feeds the last reply, as the Stop hook's stdin JSON, to the base
+    stop_gate.py --hook stop and the reply to lang_check (--po for a root session or --message-file). An open todo
+    with no legal reason is FAIL (N16, N17 with the UNKNOWN-reset wake step) and stays FAIL the second time (REPEAT,
+    a reminder in Claude Code, but nothing here stops a DSH run); an all-done Chinese reply is PASS; an English reply
+    to the PO is FAIL by lang only, WARN with --not-po; --events picks the root session's reply over a worker's, and a
+    worker's bare "done" is N13; --session-id without --message-file is NOT_RUN. Four mutants are caught."""
+    folder = tmp / "co"
+    conf = closeout_folder(folder, todo_done=False)
+    msg = write(folder / "later.txt", CLOSEOUT_LATER)
+    first = ["closeout", "--message-file", msg, "--config", conf, "--session-id", "t-open"]
+    expect("open todo", "dsh_audit", 1, *first,
+           says=["STEP stop_gate: BLOCK", "N16:", "N17:", "--reset UNKNOWN", "CLOSEOUT: FAIL", "DSH has no hook"])
+    expect("open todo again", "dsh_audit", 1, *first, says=["STEP stop_gate: REPEAT", "CLOSEOUT: FAIL"])
+    closeout_folder(folder, todo_done=True)
+    done = write(folder / "done.txt", CLOSEOUT_DONE)
+    expect("all done", "dsh_audit", 0, "closeout", "--message-file", done, "--config", conf, "--session-id", "t-done",
+           says=["STEP stop_gate: PASS", "STEP lang: OK", "CLOSEOUT: PASS"])
+    english = write(folder / "en.txt", CLOSEOUT_EN)
+    expect("English to the PO", "dsh_audit", 1, "closeout", "--message-file", english, "--config", conf,
+           "--session-id", "t-en", says=["STEP stop_gate: PASS", "STEP lang: ERROR", "CLOSEOUT: FAIL"])
+    expect("English, not to the PO", "dsh_audit", 0, "closeout", "--message-file", english, "--config", conf,
+           "--session-id", "t-en-w", "--not-po", says=["STEP lang: WARN", "CLOSEOUT: PASS"])
+    lead = session_events(folder, "lead", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE)
+    worker = session_events(folder, "w1", True, [("edit", {"file_path": "/home/dw/fx/b.txt", "old_string": "a",
+                                                            "new_string": "b"})],
+                            "done, all good here and everything works as expected now")
+    data = json.loads(expect("events: root reply", "dsh_audit", 0, "closeout", "--events", lead, worker, "--config",
+                             conf, "--json"))
+    require(data["session_id"] == "session-fx-lead" and data["po"] is True and data["picked"],
+            f"events: picked {data['session_id']} po={data['po']} picked={data['picked']}")
+    expect("worker done claim", "dsh_audit", 1, "closeout", "--events", worker, "--config", conf,
+           says=["po=no", "N13:", "CLOSEOUT: FAIL"])
+    expect("--session-id alone", "dsh_audit", 2, "closeout", "--session-id", "x", says="NOT_RUN")
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    failed = 'failed = stop_state in ("BLOCK", "REPEAT") or lang_state == "ERROR"'
+    mutants = [
+        ("REPEAT not counted as FAIL", failed, 'failed = stop_state in ("BLOCK",) or lang_state == "ERROR"',
+         first[:-1] + ["t-mutant-repeat"], 2),
+        ("lang ERROR ignored", failed, 'failed = stop_state in ("BLOCK", "REPEAT")',
+         ["closeout", "--message-file", english, "--config", conf, "--session-id", "t-mutant-lang"], 1),
+        ("--message-file not taken as a PO reply", 'po = (not target["worker"]) if args.po is None else args.po',
+         'po = False if args.po is None else args.po',
+         ["closeout", "--message-file", english, "--config", conf, "--session-id", "t-mutant-po"], 1),
+        ("last reply not handed to stop_gate", '"last_assistant_message": target["text"]',
+         '"last_assistant_message": ""', ["closeout", "--events", worker, "--config", conf], 1),
+    ]
+    closeout_folder(folder, todo_done=False)
+    for label, old, new, argv, runs in mutants:
+        require(source.count(old) == 1, f"mutant {label}: the line is not in dsh_audit.py once")
+        if label.startswith("REPEAT"):
+            module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_closeout", source)
+            call_main(module, *argv)  # first block, so the mutant sees the repeat
+        else:
+            closeout_folder(folder, todo_done=True)
+        module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_closeout_mutant", source.replace(old, new))
+        code, out = call_main(module, *argv)
+        require(code != 1 and "CLOSEOUT: FAIL" not in out, f"mutant {label} not caught (exit {code}): {tail(out)}")
+    return f"open FAIL + REPEAT, done PASS, lang FAIL / WARN, events root + N13, NOT_RUN, {len(mutants)} mutants caught"
+
+
+@test
+def audit_guard(tmp):
+    """4.0.0+ds.9 (D, G): dsh_audit.py guard runs the base hook_guard runtime.danger rules (N7, D01-D06) on every
+    rebuilt shell / write call and, for a session marked director (runtime.roles.director_sessions, --director,
+    --root-director for root sessions only), the base director_write check (DW6): ERROR lines after the fact, exit 1;
+    a clean session is exit 0; a missing file is NOT_RUN. Three mutants are caught."""
+    folder = tmp / "guard"
+    lead = session_events(folder, "lead", False, [("pwsh", {"command": "git push --force origin main"}),
+                                                  ("write", {"file_path": "/home/dw/fx/a.txt", "content": "x"}),
+                                                  ("pwsh", {"command": "git status"})], CLOSEOUT_DONE)
+    worker = session_events(folder, "w1", True, [("edit", {"file_path": "/home/dw/fx/b.txt", "old_string": "a",
+                                                            "new_string": "b"})], CLOSEOUT_DONE)
+    clean = session_events(folder, "clean", False, [("pwsh", {"command": "git status"}),
+                                                    ("read", {"file_path": "/home/dw/fx/a.txt"})], CLOSEOUT_DONE)
+    data = json.loads(expect("danger", "dsh_audit", 1, "guard", "--events", lead, worker, "--json"))
+    require(data["counts"] == {"DANGER": 1, "DIRECTOR_WRITE": 0} and data["findings"][0]["rule"] == "D01",
+            f"danger: {data['counts']} {data['findings'][:1]}")
+    expect("danger lines", "dsh_audit", 1, "guard", "--events", lead,
+           says=["✗ ERROR DANGER [D01]", "~ NOTE no session is marked director", "DSH has no hook"])
+    data = json.loads(expect("root director", "dsh_audit", 1, "guard", "--events", lead, worker, "--root-director",
+                             "--json"))
+    root_writes = data["counts"]["DIRECTOR_WRITE"]
+    targets = {row.get("target") for row in data["findings"] if row["kind"] == "DIRECTOR_WRITE"}
+    require(root_writes >= 1 and "a.txt" in targets and "b.txt" not in targets,
+            f"root director: {root_writes} writes, targets {targets} (the worker is not the director)")
+    conf = write(folder / "director_work.json",
+                 json.dumps({"runtime": {"roles": {"director_sessions": ["session-fx-w1"]}}}))
+    data = json.loads(expect("config director", "dsh_audit", 1, "guard", "--events", worker, "--config", conf,
+                             "--json"))
+    require([row.get("target") for row in data["findings"]] == ["b.txt"], f"config director: {data['findings']}")
+    expect("clean", "dsh_audit", 0, "guard", "--events", clean, "--root-director",
+           says="DSH_GUARD sessions=1 calls=1 danger=0 director_write=0")
+    expect("missing file", "dsh_audit", 2, "guard", "--events", folder / "none.jsonl", says="NOT_RUN")
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    mutants = [
+        ("write tool not mapped", '"write": "Write", ', "", ["--events", lead, "--root-director"],
+         lambda d: "a.txt" not in {row.get("target") for row in d["findings"]}),
+        ("director never detected",
+         "director = header_id in named or agent_id in named or (args.root_director and not worker)",
+         "director = False", ["--events", worker, "--config", conf], lambda d: d["counts"]["DIRECTOR_WRITE"] == 0),
+        ("danger rules dropped", 'rules, problems = hook.danger_rules(settings.get("danger") or {})',
+         "rules, problems = [], []", ["--events", lead], lambda d: d["counts"]["DANGER"] == 0),
+    ]
+    for label, old, new, argv, missed in mutants:
+        require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_audit.py once")
+        module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_guard_mutant", source.replace(old, new))
+        code, out = call_main(module, "guard", *argv, "--json")
+        require(missed(json.loads(out)), f"mutant {label}: the check did not notice it")
+    return f"D01, root / config director writes, worker excluded, clean 0, NOT_RUN, {len(mutants)} mutants caught"
+
+
+@test
+def audit_closeout_guard(tmp):
+    """4.0.0+ds.9 (C): dsh_audit.py closeout also runs guard on the selected session log. A danger command (D01) or
+    a root (Director) write after an all-done Chinese reply makes the closeout FAIL with a NEXT line; a clean session
+    passes with STEP guard: OK; --message-file alone has no log, so guard is SKIP. Two mutants are caught (guard taken
+    out of closeout, guard ERROR not counted)."""
+    folder = tmp / "co_guard"
+    conf = closeout_folder(folder, todo_done=True)
+    danger = session_events(folder, "danger", False, [("pwsh", {"command": "git push --force origin main"})],
+                            CLOSEOUT_DONE)
+    writer = session_events(folder, "writer", False, [("write", {"file_path": "/home/dw/fx/a.txt", "content": "x"})],
+                            CLOSEOUT_DONE)
+    clean = session_events(folder, "clean", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE)
+    danger_argv = ["closeout", "--events", danger, "--config", conf]
+    expect("danger", "dsh_audit", 1, *danger_argv,
+           says=["STEP stop_gate: PASS", "STEP lang: OK", "STEP guard: ERROR", "✗ ERROR DANGER [D01]",
+                 "CLOSEOUT: FAIL", "NEXT"])
+    data = json.loads(expect("root write", "dsh_audit", 1, "closeout", "--events", writer, "--config", conf,
+                             "--json"))
+    require(data["guard"]["state"] == "ERROR" and data["guard"]["findings"][0]["kind"] == "DIRECTOR_WRITE",
+            f"root write: {data['guard']}")
+    expect("clean", "dsh_audit", 0, "closeout", "--events", clean, "--config", conf,
+           says=["STEP guard: OK", "CLOSEOUT: PASS"])
+    done = write(folder / "done.txt", CLOSEOUT_DONE)
+    expect("message file only", "dsh_audit", 0, "closeout", "--message-file", done, "--config", conf,
+           "--session-id", "t-guard-skip", says=["STEP guard: SKIP", "CLOSEOUT: PASS"])
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    mutants = [
+        ("guard taken out of closeout", "    guard_state, guard_rows, guard_note = closeout_guard(args, po, target)",
+         '    guard_state, guard_rows, guard_note = "OK", [], ""'),
+        ("guard ERROR not counted", ' or guard_state == "ERROR"', ""),
+    ]
+    for label, old, new in mutants:
+        require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_audit.py once")
+        module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_closeout_guard_mutant", source.replace(old, new))
+        code, out = call_main(module, *danger_argv)
+        require(code != 1 and "CLOSEOUT: FAIL" not in out, f"mutant {label} not caught (exit {code}): {tail(out)}")
+    return f"D01 FAIL, root write FAIL, clean PASS, message-file SKIP, {len(mutants)} mutants caught"
+
+
+class PlainLogs:
+    """Stand-in for the DSH zstd decoder on one loaded dsh_audit module: the session.v4.jsonl.zstd files of a test
+    log root hold plain JSONL, read_events / decode_headers read them as text and count the logs read."""
+
+    def __init__(self, module):
+        self.dsh, self.reads = module.dsh, []
+
+    def read_events(self, path, timeout=300):
+        self.reads.append(pathlib.Path(path).parent.name)
+        return self.dsh.parse_jsonl(pathlib.Path(path).read_text(encoding="utf-8"))
+
+    def decode_headers(self, paths, timeout=300):
+        out = {}
+        for path in paths:
+            events, _ = self.dsh.parse_jsonl(pathlib.Path(path).read_text(encoding="utf-8"))
+            out[str(pathlib.Path(path))] = (events[0] if events else None, [])
+        return out
+
+    def __enter__(self):
+        self.saved = (self.dsh.read_events, self.dsh.decode_headers)
+        self.dsh.read_events, self.dsh.decode_headers = self.read_events, self.decode_headers
+        return self
+
+    def __exit__(self, *exc):
+        self.dsh.read_events, self.dsh.decode_headers = self.saved
+
+
+@test
+def closeout_scope(tmp):
+    """4.0.0+ds.9 review P1-1 / P2-5: closeout guards only the session whose reply it checks and that session's
+    subagents. Two root sessions: the older one (another project, an earlier round) wrote a file and has a subagent
+    that force-pushed; the newer one wrote nothing. Closeout with no --session checks the newer reply and PASSes
+    (guard sessions=1); a force push by the newer session's own subagent (named by its subagent/catalog event, or by
+    the subagent's header parentSession) still FAILs it; --session <older> FAILs on the older write. The same in a
+    log root (one folder per session, the logs read by id level by level: the older logs are not read at all).
+    --events honours --session (P2-5): guard --events A B --session B reads one session. Three mutants are caught
+    (guard on every matched session again, subagents left out, --session ignored with --events)."""
+    folder = tmp / "scope"
+    conf = closeout_folder(folder, todo_done=True)
+    push = [("pwsh", {"command": "git push --force origin main"})]
+    old_child = session_events(folder, "oldkid", True, push, CLOSEOUT_DONE, start=1700000000000,
+                               parent="session-fx-old")
+    old = session_events(folder, "old", False, [("write", {"file_path": "/home/dw/other/x.py", "content": "x"})],
+                         CLOSEOUT_DONE, start=1700000000000, children=["session-fx-oldkid"], cwd="/home/dw/other")
+    new = session_events(folder, "new", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE,
+                         start=1800000000000)
+    kid = session_events(folder, "newkid", True, push, CLOSEOUT_DONE, start=1800000000000)
+    new_parent = session_events(folder, "newp", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE,
+                                start=1800000000000, children=["session-fx-newkid"])
+    orphan_kid = session_events(folder, "hkid", True, push, CLOSEOUT_DONE, start=1800000000000,
+                                parent="session-fx-newh")
+    new_header = session_events(folder, "newh", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE,
+                                start=1800000000000)
+    data = json.loads(expect("newer root, older wrote", "dsh_audit", 0, "closeout", "--events", old, old_child, new,
+                             "--config", conf, "--json"))
+    require(data["session_id"] == "session-fx-new" and data["guard"]["state"] == "OK"
+            and "sessions=1 scope=session-fx-new+0" in data["guard"]["note"], f"scope: {data['guard']}")
+    expect("own subagent (catalog)", "dsh_audit", 1, "closeout", "--events", old, new_parent, kid, "--config", conf,
+           says=["STEP guard: ERROR sessions=2 scope=session-fx-newp+1", "✗ ERROR DANGER [D01]",
+                 "session=session-fx-newkid", "CLOSEOUT: FAIL"])
+    expect("own subagent (header)", "dsh_audit", 1, "closeout", "--events", old, new_header, orphan_kid,
+           "--config", conf, says=["scope=session-fx-newh+1", "session=session-fx-hkid", "CLOSEOUT: FAIL"])
+    data = json.loads(expect("--session older", "dsh_audit", 1, "closeout", "--events", old, old_child, new,
+                             "--session", "session-fx-old", "--config", conf, "--json"))
+    kinds = sorted(row["kind"] for row in data["guard"]["findings"])
+    require(data["session_id"] == "session-fx-old" and kinds == ["DANGER", "DIRECTOR_WRITE"],
+            f"--session older: {data['session_id']} {kinds}")
+    data = json.loads(expect("guard --events --session", "dsh_audit", 0, "guard", "--events", old, new,
+                             "--session", "session-fx-new", "--root-director", "--json"))
+    require(data["sessions"] == 1, f"guard --events --session read {data['sessions']} sessions")
+    # the same in a log root: <root>/<project>/<session id>/session.v4.jsonl.zstd, plain JSONL behind PlainLogs
+    root = tmp / "scope_root"
+    for name, project, worker, calls, start, parent, children in (
+            ("old", "other", False, [("write", {"file_path": "/home/dw/other/x.py", "content": "x"})], 1700000000000,
+             None, ["session-fx-oldkid"]),
+            ("oldkid", "other", True, push, 1700000000000, None, []),
+            ("new", "fx", False, [("pwsh", {"command": "git status"})], 1800000000000, None, ["session-fx-newkid"]),
+            ("newkid", "fx", True, [("pwsh", {"command": "git status"})], 1800000000000, None, [])):
+        session_events(root, name, worker, calls, CLOSEOUT_DONE, start=start, parent=parent, children=children,
+                       path=root / project / f"session-fx-{name}" / "session.v4.jsonl.zstd")
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    logs = ["closeout", "--log-root", root, "--cache-root", tmp / "no_cache", "--session", "session-fx-new",
+            "--config", conf, "--json"]
+    module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_scope")
+    with PlainLogs(module) as plain:
+        code, out = call_main(module, *logs)
+    data = json.loads(out)
+    require(code == 0 and data["guard"]["state"] == "OK" and "sessions=2 scope=session-fx-new+1" in
+            data["guard"]["note"], f"log root: exit {code} {data['guard']}")
+    require(not {"session-fx-old", "session-fx-oldkid"} & set(plain.reads), f"log root read {plain.reads}")
+    mutants = [
+        ("guard on every matched session", "        if not args.message_file:\n            sources = closeout_scope(",
+         "        if False:\n            sources = closeout_scope(",
+         ["closeout", "--events", old, old_child, new, "--config", conf],
+         lambda code, out: code == 1),
+        ("subagents left out", "found |= child_ids(session_id, rows[session_id][2], list(rows.values()), catalog)",
+         "found |= set()",
+         ["closeout", "--events", old, new_parent, kid, "--config", conf], lambda code, out: code == 0),
+        ("--session ignored with --events", "            if not matches_session(only, header_id, None, None, agent, "
+         "{}):", "            if False:", ["guard", "--events", old, new, "--session", "session-fx-new", "--json"],
+         lambda code, out: json.loads(out)["sessions"] == 2),
+    ]
+    for label, old_text, new_text, argv, caught in mutants:
+        require(source.count(old_text) == 1, f"mutant {label}: the text is not in dsh_audit.py once")
+        module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_scope_mutant", source.replace(old_text, new_text))
+        code, out = call_main(module, *argv)
+        require(caught(code, out), f"mutant {label} not caught (exit {code}): {tail(out)}")
+    return ("newer root PASS over an older write, own subagent FAIL (catalog, header), --session older FAIL, "
+            f"log root reads by id, --events --session, {len(mutants)} mutants caught")
+
+
+@test
+def guard_runtime(tmp):
+    """4.0.0+ds.9 (D, G): dsh_guard.py applies the base hook_guard runtime checks: with DW_SESSION_ROLE=director a
+    file write (--write-path) or a git commit is DW6 director_write (exit 1, block 2), a path in
+    runtime.roles.director_may_write and a read-only command are clean, a worker write is clean, runtime.danger D01
+    applies with --config and its off list turns it off, an unreadable config is NOT_RUN. Three mutants are caught."""
+    folder = tmp / "guard_runtime"
+    (folder / "DIRECTOR").mkdir(parents=True)
+    conf = write(folder / "c.json", json.dumps({"runtime": {"roles": {"director_may_write": ["**/DIRECTOR/**"]}}}))
+    off = write(folder / "off.json", json.dumps({"runtime": {"danger": {"off": ["D01"]}}}))
+    director = {"DW_SESSION_ROLE": "director"}
+    worker = {"DW_SESSION_ROLE": ""}
+    expect("worker write", "dsh_guard", 0, "--write-path", "a.txt", "--cwd", folder, env=worker, says="OK")
+    expect("director write", "dsh_guard", 1, "--write-path", "a.txt", "--cwd", folder, env=director,
+           says="REMIND dsh_guard: DW6 director_write: a.txt")
+    expect("director write block", "dsh_guard", 2, "--write-path", "a.txt", "--cwd", folder, "--mode", "block",
+           env=director, says="BLOCK  dsh_guard: DW6")
+    expect("director commit", "dsh_guard", 1, "--command", "git commit -m x", "--cwd", folder, env=director,
+           says="DW6 director_write: git commit")
+    expect("director status", "dsh_guard", 0, "--command", "git status", "--cwd", folder, env=director, says="OK")
+    expect("director may write", "dsh_guard", 0, "--write-path", "DIRECTOR/RESUME_STATE.md", "--config", conf,
+           "--cwd", folder, env=director, says="OK")
+    data = json.loads(expect("danger", "dsh_guard", 1, "--command", "git push --force origin main", "--config", conf,
+                             "--cwd", folder, "--json", env=worker))
+    require(data["rule"] == "D01" and data["category"] == "danger", f"danger: {data['rule']} {data['category']}")
+    data = json.loads(expect("danger off", "dsh_guard", 1, "--command", "git push --force origin main", "--config",
+                             off, "--cwd", folder, "--json", env=worker))
+    require("D01" not in [m["rule"] for m in data["matches"]], f"danger off: {data['matches']}")
+    expect("bad config", "dsh_guard", 2, "--command", "git status", "--config", folder / "none.json", env=worker,
+           says="NOT_RUN")
+    source = (HERE / "dsh_guard.py").read_text(encoding="utf-8")
+    mutants = [
+        ("env not read", "if a.config or a.write_path or director_env_set():", "if a.config or a.write_path:",
+         ["--command", "git commit -m x"]),
+        ("director never", "        if hook.is_director(call, roles):", "        if False:",
+         ["--write-path", "a.txt"]),
+        ("runtime hits dropped", "            hits += extra\n", "            pass\n",
+         ["--write-path", "a.txt"]),
+    ]
+    saved = os.environ.get("DW_SESSION_ROLE")
+    os.environ["DW_SESSION_ROLE"] = "director"
+    try:
+        for label, old, new, argv in mutants:
+            require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_guard.py once")
+            module = load(HERE / "dsh_guard.py", "selftest_dsh_guard_mutant", source.replace(old, new))
+            code, out = call_main(module, *argv, "--cwd", folder)
+            require(code == 0 and "DW6" not in out, f"mutant {label}: the check did not notice it ({code})")
+    finally:
+        if saved is None:
+            os.environ.pop("DW_SESSION_ROLE", None)
+        else:
+            os.environ["DW_SESSION_ROLE"] = saved
+    return f"DW6 write / commit / block, may-write, D01 and off, NOT_RUN, {len(mutants)} mutants caught"
+
+
+READ_ONLY_GIT = ["git branch", "git branch -a", "git branch --show-current", "git tag", "git tag -l",
+                 "git stash list", "git worktree list", "git config --get user.name", "git config --list",
+                 "git notes list", "git show-ref", "git remote -v"]
+WRITE_GIT = ["git branch topic", "git tag v9", "git stash push -m mark", "git worktree add ../wt topic",
+             "git config user.name x"]
+
+
+def old_git_change(hook):
+    """The base hook_guard before 4.0.0 B9a (review P1-2): every subcommand in GIT_CHANGES counted as a write."""
+    hook.git_change = lambda sub, args: sub in hook.GIT_CHANGES
+    return hook
+
+
+@test
+def director_readonly_git(tmp):
+    """4.0.0+ds.9 review P1-2 (fixed in the base 4.0.0 B9a hook_guard.git_change): a Director session's read-only git
+    (branch / tag listing, stash list, worktree list, config --get / --list, notes list, show-ref, remote -v) is not
+    DW6 any more: dsh_guard.py with DW_SESSION_ROLE=director says OK, dsh_audit.py guard --root-director counts
+    director_write=0 and closeout of that session PASSes; the write forms (new branch / tag, stash push, worktree add,
+    config KEY VALUE) are still DW6. Two mutants (the pre-B9a git_change put back under dsh_guard and under
+    dsh_audit guard) are caught."""
+    folder = tmp / "ro_git"
+    folder.mkdir(parents=True)
+    saved = os.environ.get("DW_SESSION_ROLE")
+    os.environ["DW_SESSION_ROLE"] = "director"
+    try:
+        expect("worktree list (process)", "dsh_guard", 0, "--command", "git worktree list", "--cwd", folder,
+               env={"DW_SESSION_ROLE": "director"}, says="OK", lacks="DW6")
+        module = load(HERE / "dsh_guard.py", "selftest_dsh_guard_ro_git")
+        for command in READ_ONLY_GIT:
+            code, out = call_main(module, "--command", command, "--cwd", folder)
+            require(code == 0 and "DW6" not in out, f"read-only {command!r} is DW6 (exit {code}): {tail(out)}")
+        for command in WRITE_GIT:
+            code, out = call_main(module, "--command", command, "--cwd", folder)
+            require(code == 1 and "DW6 director_write" in out, f"write {command!r} not DW6 (exit {code}): {tail(out)}")
+        mutant = load(HERE / "dsh_guard.py", "selftest_dsh_guard_ro_git_mutant")
+        real = mutant.load_hook_guard
+        mutant.load_hook_guard = lambda: old_git_change(real())
+        flagged = [c for c in READ_ONLY_GIT if "DW6" in call_main(mutant, "--command", c, "--cwd", folder)[1]]
+        require(len(flagged) >= 7, f"mutant pre-B9a git_change (dsh_guard) not caught: only {flagged} DW6")
+    finally:
+        if saved is None:
+            os.environ.pop("DW_SESSION_ROLE", None)
+        else:
+            os.environ["DW_SESSION_ROLE"] = saved
+    reads = session_events(folder, "reads", False, [("pwsh", {"command": c}) for c in READ_ONLY_GIT], CLOSEOUT_DONE)
+    writes = session_events(folder, "writes", False, [("pwsh", {"command": c}) for c in WRITE_GIT], CLOSEOUT_DONE)
+    expect("audit reads", "dsh_audit", 0, "guard", "--events", reads, "--root-director",
+           says=f"DSH_GUARD sessions=1 calls={len(READ_ONLY_GIT)} danger=0 director_write=0")
+    data = json.loads(expect("audit writes", "dsh_audit", 1, "guard", "--events", writes, "--root-director", "--json"))
+    require(data["counts"]["DIRECTOR_WRITE"] == len(WRITE_GIT), f"audit writes: {data['counts']}")
+    conf = closeout_folder(folder, todo_done=True)
+    expect("closeout reads", "dsh_audit", 0, "closeout", "--events", reads, "--config", conf,
+           says=["STEP guard: OK", "CLOSEOUT: PASS"])
+    module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_ro_git_mutant")
+    real_local = module.load_local
+    module.load_local = lambda name: old_git_change(real_local(name)) if name == "hook_guard" else real_local(name)
+    code, out = call_main(module, "guard", "--events", reads, "--root-director", "--json")
+    require(json.loads(out)["counts"]["DIRECTOR_WRITE"] >= 7,
+            f"mutant pre-B9a git_change (dsh_audit guard) not caught (exit {code}): {tail(out)}")
+    return (f"{len(READ_ONLY_GIT)} read-only git OK (guard, audit, closeout PASS), {len(WRITE_GIT)} write forms DW6, "
+            "2 mutants caught")
+
+
+@test
+def agents_section(tmp):
+    """4.0.0+ds.9 (E, N10): AGENTS_PROJECT_SECTION.md is what agents_section.py makes from the base templates/AGENTS.md
+    (exit 0 OK): every line of the base DW section is kept (the repo address set to this variant), the DSH block comes
+    last and stays within DSH_BLOCK_MAX bytes; a CRLF copy of the template gives the same bytes, --write twice gives
+    the same file; an edited section is DIFF (exit 1); a template whose changed line is gone is INVALID (exit 2), not
+    a half-changed file. Two mutants are caught. (The 24 KB chain with this section is the base test_chain_size_300.)"""
+    module = load(HERE / "agents_section.py", "selftest_agents_section")
+    expect("in step with the base", "agents_section", 0, says="AGENTS_SECTION: OK")
+    base = (HERE.parent.parent / "templates" / "AGENTS.md").read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    text = (HERE / "AGENTS_PROJECT_SECTION.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
+    changed = {old: new for old, new in module.CHANGES}
+    for line in base.split("\n")[1:]:
+        for old, new in changed.items():
+            line = line.replace(old, new)
+        require(line in text.split("\n"), f"base line not kept: {line[:80]!r}")
+    require(text.rstrip("\n").endswith(module.DSH_BLOCK), "the DSH block is not the last line")
+    require(len(module.DSH_BLOCK.encode("utf-8")) <= module.DSH_BLOCK_MAX, "the DSH block is over DSH_BLOCK_MAX")
+    require("DSH 沒有 hook" not in base and "靠紀律＋事後稽核，不是即時擋" in module.DSH_BLOCK, "the no-hook sentence")
+    crlf = write(tmp / "AGENTS_crlf.md", "")
+    crlf.write_bytes(base.replace("\n", "\r\n").encode("utf-8"))
+    out = tmp / "section.md"
+    expect("write", "agents_section", 0, "--base", crlf, "--out", out, "--write", says="AGENTS_SECTION: WRITTEN")
+    first = out.read_bytes()
+    expect("write again", "agents_section", 0, "--base", crlf, "--out", out, "--write")
+    require(out.read_bytes() == first and first.decode("utf-8") == text, "the output is not stable (CRLF / twice)")
+    write(out, text.replace("dsh_dispatch.py", "dispatch.py"))
+    expect("edited section", "agents_section", 1, "--base", crlf, "--out", out, says="AGENTS_SECTION: DIFF")
+    old = module.CHANGES[0][0]
+    gone = write(tmp / "AGENTS_moved.md", base.replace(old, old.replace("DIRECTOR-WORK", "DW")))
+    expect("template moved on", "agents_section", 2, "--base", gone, "--out", out, says="AGENTS_SECTION: INVALID")
+    source = (HERE / "agents_section.py").read_text(encoding="utf-8")
+    mutants = [
+        ("a changed line that is gone is skipped", "        if body.count(old) != 1:", "        if False:",
+         ("--base", gone, "--out", tmp / "m1.md", "--write"), 2),
+        ("CRLF kept", '.decode("utf-8-sig").replace("\\r\\n", "\\n")', '.decode("utf-8-sig")',
+         ("--base", crlf, "--out", HERE / "AGENTS_PROJECT_SECTION.md"), 0),
+    ]
+    for label, old_text, new_text, argv, want in mutants:
+        require(source.count(old_text) == 1, f"mutant {label}: the line is not in agents_section.py once")
+        mutant = load(HERE / "agents_section.py", "selftest_agents_section_mutant", source.replace(old_text, new_text))
+        code, printed = call_main(mutant, *argv)
+        require(code != want, f"mutant {label} not caught (exit {code}): {tail(printed)}")
+    return f"OK, base lines kept, DSH block last ({len(module.DSH_BLOCK.encode('utf-8'))} B), stable, DIFF, INVALID, " \
+           f"{len(mutants)} mutants caught"
+
+
+def rules_events(folder, name, depth, changes_list):
+    """A plain JSONL DSH event file: the session header and one agent-instructions user/message per changes list
+    (the first one is the baseline); None in the list is a plain user message with no source."""
+    lines = [{"type": "session", "id": f"session-fx-{name}", "cwd": "/home/dw/fx", "delegationDepth": depth,
+              "createdAt": 1700000000000, "seq": 0}]
+    for number, changes in enumerate(changes_list, 1):
+        data = {"content": [{"type": "text", "text": "<system-reminder>x</system-reminder>"}]}
+        if changes is not None:
+            data["source"] = {"kind": "agent-instructions", "form": "instructions", "changes": changes}
+            if number == 1:
+                data["source"].update({"baseline": True, "baselineIdentity": "fx"})
+        lines.append({"seq": number, "time": 1700000000000 + number, "type": "user/message", "data": data})
+    return write(folder / f"{name}.jsonl", "".join(json.dumps(line) + "\n" for line in lines))
+
+
+@test
+def doctor_rules_load(tmp):
+    """4.0.0+ds.9 (F, N11): dsh_doctor.py --rules-load reads DSH's agent-instructions baseline (the SHA-1 of the
+    project AGENTS.md text) of each session: the file's digest (also with a BOM) is OK, an older digest is a STALE
+    WARN, no baseline or a removed AGENTS.md is RULES_LOAD_MISSING exit 1, no AGENTS.md is RULES_LOAD_UNKNOWN exit 0;
+    the plain run shows it as one check. Three mutants are caught."""
+    project = tmp / "rules_project"
+    text = "# rules\n\nLANG: zh-Hant-TW\n"
+    write(project / "AGENTS.md", text)
+    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()
+    set_now = [{"action": "set", "scope": ".\u0000AGENTS.md", "path": "AGENTS.md", "digest": digest}]
+    set_old = [{"action": "set", "scope": ".\u0000AGENTS.md", "path": "AGENTS.md", "digest": "0" * 40}]
+    removed = [{"action": "remove", "scope": ".\u0000AGENTS.md", "path": "AGENTS.md"}]
+    folder = tmp / "rules_events"
+    root = rules_events(folder, "root", 0, [set_now])
+    worker = rules_events(folder, "w1", 1, [set_old])
+    none = rules_events(folder, "none", 1, [None])
+    gone = rules_events(folder, "gone", 0, [set_now, removed])
+    base = ["--rules-load", "--project", project, "--events"]
+    expect("loaded", "dsh_doctor", 0, *base, root, says="RULES_LOAD: OK sessions=1 stale=0", lacks="WARN")
+    expect("stale", "dsh_doctor", 0, *base, root, worker,
+           says=["~ WARN RULES_LOAD_STALE session-fx-w1 depth=1", "RULES_LOAD: OK sessions=2 stale=1"])
+    expect("missing", "dsh_doctor", 1, *base, root, none, gone,
+           says=["✗ ERROR RULES_LOAD_MISSING session-fx-none depth=1: no agent-instructions message",
+                 "✗ ERROR RULES_LOAD_MISSING session-fx-gone", "RULES_LOAD: MISSING 2 of 3"])
+    write(project / "AGENTS.md", "\ufeff" + text)
+    expect("bom", "dsh_doctor", 0, *base, root, says="RULES_LOAD: OK sessions=1 stale=0")
+    expect("no rule file", "dsh_doctor", 0, "--rules-load", "--project", tmp / "rules_none", "--events", root,
+           says=["~ WARN RULES_LOAD_UNKNOWN no AGENTS.md", "RULES_LOAD: UNKNOWN"])
+    home = tmp / "rules_home"
+    (home / "sessions").mkdir(parents=True)
+    out = expect("plain run", "dsh_doctor", 0, "--sessions-root", home / "sessions", "--cache-root", home / "cache",
+                 env={"DSH_HOME": str(home)}, says="NOT_VERIFIED rules_load: RULES_LOAD_UNKNOWN")
+    require("DSH_DOCTOR:" in out, f"plain run: no summary: {tail(out)}")
+    source = (HERE / "dsh_doctor.py").read_text(encoding="utf-8")
+    mutants = [
+        ("removal ignored", 'if latest is None or latest.get("action") == "remove":', "if latest is None:",
+         [root, gone], lambda code, out: code == 0),
+        ("stale never seen", "elif digest and digest not in current:", "elif False:",
+         [root, worker], lambda code, out: "RULES_LOAD_STALE" not in out),
+        ("missing passes", "    if missing:\n        return 1,", "    if False:\n        return 1,",
+         [none], lambda code, out: code == 0),
+    ]
+    for label, old, new, files, missed in mutants:
+        require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_doctor.py once")
+        module = load(HERE / "dsh_doctor.py", "selftest_dsh_doctor_mutant", source.replace(old, new))
+        code, out = call_main(module, "--rules-load", "--project", project, "--events", *files)
+        require(missed(code, out), f"mutant {label}: the check did not notice it")
+    return f"OK / STALE / MISSING / BOM / UNKNOWN / plain run, {len(mutants)} mutants caught"
+
+
+@test
+def doctor_rules_load_record(tmp):
+    """4.0.0+ds.9 (E): dsh_doctor.py --rules-load --record-out DIR writes the checked sessions as sessions.jsonl and
+    rules_load.jsonl in the base format (runtime.rules_load default fields); the base doctor.py --rules-load reads
+    them: a session with no AGENTS.md in its baseline is RULES_NOT_LOADED (MISSING, exit 1), all loaded is OK. One
+    mutant is caught (a session with no load written as loaded)."""
+    project = tmp / "rec_project"
+    text = "# rules\n"
+    write(project / "AGENTS.md", text)
+    digest = hashlib.sha1(text.encode("utf-8")).hexdigest()
+    folder = tmp / "rec_events"
+    root = rules_events(folder, "root", 0, [[{"action": "set", "path": "AGENTS.md", "digest": digest}]])
+    none = rules_events(folder, "none", 1, [None])
+    out = tmp / "records"
+    conf = write(tmp / "director_work.json", json.dumps({"runtime": {"rules_load": {
+        "log": "records/rules_load.jsonl", "sessions_log": "records/sessions.jsonl", "expect": ["AGENTS.md"]}}}))
+    base_doctor = REPO / "tools" / "doctor.py"
+    argv = ["--rules-load", "--project", project, "--events", root, none, "--record-out", out]
+    expect("record", "dsh_doctor", 1, *argv, says=["RECORDS sessions=2 loaded=1", "RULES_LOAD: MISSING 1 of 2"])
+    rows = [json.loads(line) for line in (out / "rules_load.jsonl").read_text(encoding="utf-8").splitlines()]
+    require([(r["session_id"], r["file_path"], r["digest"]) for r in rows] == [("session-fx-root", "AGENTS.md", digest)]
+            and all("recorded_at" in r for r in rows), f"record: {rows}")
+    expect("base reads it", base_doctor, 1, "--rules-load", "--config", conf,
+           says=["RULES_NOT_LOADED session=session-fx-none", "RULES_LOAD: MISSING 1 of 2"])
+    expect("record all loaded", "dsh_doctor", 0, *argv[:-3], "--record-out", out, says="RECORDS sessions=1 loaded=1")
+    expect("base all loaded", base_doctor, 0, "--rules-load", "--config", conf, says="RULES_LOAD: OK sessions=1")
+    source = (HERE / "dsh_doctor.py").read_text(encoding="utf-8")
+    old, new = '("rules_load.jsonl", ("set",))', '("rules_load.jsonl", ("set", "absent", "none"))'
+    require(source.count(old) == 1, "mutant: the text is not in dsh_doctor.py once")
+    module = load(HERE / "dsh_doctor.py", "selftest_dsh_doctor_record_mutant", source.replace(old, new))
+    call_main(module, *argv)
+    code, printed = run(base_doctor, "--rules-load", "--config", conf)
+    require(code == 0 and "MISSING" not in printed, f"mutant not caught (exit {code}): {tail(printed)}")
+    return "records written, base doctor MISSING / OK, 1 mutant caught"
 
 
 @test

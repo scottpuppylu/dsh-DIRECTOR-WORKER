@@ -1,36 +1,82 @@
-# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 3.0.0-ds.8）
+# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 4.0.0+ds.9）
 
-這個資料夾是 dshdw 和基板 DIRECTOR-WORK 3.0.0 唯一的差別（另外改了四個基板檔，見根目錄 README「沿用上游」）。
+這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 README「沿用上游」）。
 裝到專案時放在 `<REPO>/DIRECTOR/adapters/deepseek/`，基板工具在 `<REPO>/DIRECTOR/tools/`：DSH 工具先找自己的資料夾，再找兩層上的 `tools/`。
 所有工具只用標準函式庫，Python 3.9 以上；最後一行是 `<名稱>: PASS|FAIL ...` 這類結論，exit 0 才算過，沒有結束碼（逾時、被殺、啟動失敗）一律當失敗。
+
+**DSH 沒有 hook，靠紀律＋事後稽核，不是即時擋。** 基板 4.0.0 的 hook 接點（B7）在 DSH 上沒有對應事件可以接，所以改成：開 worker 前跑 `dsh_dispatch.py`（印 GO 才開），收工前跑 `dsh_audit.py closeout --session <總監 session id> --config director_work.json`（它也跑 `guard`，只查這個 session 和它開的子代理有沒有危險指令和總監寫檔；FAIL 就照 NEXT 做完再收）。這些都是工具自己的結束碼，DSH 不會因為它們停下任何動作。
 
 ## 新增（基板沒有的）
 
 | 檔案 | 做什麼 | 為什麼基板沒有 |
 |---|---|---|
-| `dsh_dispatch.py` | 開 worker 前跑：spec_gate、`gate_check --hash`、`worktree.py open`，三步都 exit 0 才印 `DSH_DISPATCH: GO` | 基板靠 Claude Code 的 PreToolUse hook 擋；DSH 沒有 hook |
+| `dsh_dispatch.py` | 開 worker 前跑。4.0.0 閘門：pause 旗標、派工提示詞第一行 `LANG:`、`round_check --across` 第 4 輪要有根因研究、用量到停止線不開重工作；再跑 spec_gate、`gate_check --hash`、`worktree.py open`。全過才印 `DSH_DISPATCH: GO` | 基板靠 PreToolUse hook 擋；DSH 沒有 hook |
+| `dsh_audit.py` | 從 DSH session 紀錄事後重建動作紀錄（`build`／`verify`）、打轉（`loops`）、讀檔量（`reads`）；4.0.0 加 `closeout`（收工判斷）和 `guard`（危險指令、總監寫檔）；`closeout` 也跑 `guard`，有 ERROR 就 FAIL | 基板靠 hook 即時做 |
+| `agents_section.py` | 從基板 `templates/AGENTS.md` 產生 `AGENTS_PROJECT_SECTION.md`（N10） | 基板範本就是那份 |
 | `dsh_setup_check.py` | 第 13 步檢查 `DIRECTOR/`（`PENDING_METHOD`、`PO_PENDING.md` 格式、`INDEX.md`） | DSH 沒有私人網頁，待決帳格式不同 |
-| `dsh_usage.py` | 從 DSH 的 session 快取算 token 和上下文 | 基板的 `get_usage` 是 Claude Desktop 工具 |
-| `dsh_audit.py` | 從 DSH session 紀錄事後重建動作紀錄（`build`／`verify`）、打轉（`loops`，核心是基板 `loop_guard`）、讀檔量（`reads`） | 基板靠 PostToolUse hook 即時寫 |
+| `dsh_usage.py` | 從 DSH 的 session 快取算 token 和上下文；最後一行 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m` | 基板的 `get_usage` 是 Claude Desktop 工具 |
 | `dsh_session.py` | 讀 DSH session 資料的共用函式庫 | DSH 的紀錄格式 |
-| `dsh_doctor.py` | 環境自我檢查（Python、Node、DSH 資料夾、工具齊不齊） | 基板 `doctor.py` 查的是 Claude 設定 |
-| `dsh_guard.py` | 危險指令自我檢查（用基板 `guard_rules.json`），只提醒不攔 | 基板 `hook_guard.py` 是 hook |
+| `dsh_doctor.py` | 環境自我檢查；4.0.0 加 `--rules-load`（N11，見下），`--record-out` 轉成基板格式 | 基板 `doctor.py` 查的是 Claude 設定 |
+| `dsh_guard.py` | 危險指令自我檢查（基板 `guard_rules.json`）；4.0.0 加基板 `runtime.danger`、`runtime.roles`（DW6），只提醒不攔 | 基板 `hook_guard.py` 是 hook |
 | `verify_dsh_run.py`、`test_verify_dsh_run.py`、`VERIFY_DSH_RUN.json`、`fixtures/` | 不信 DSH 自述，從檔案和紀錄驗一次試跑 | DSH 試跑專用 |
-| `ds_version.py` | 版號 `<BASE_VERSION>-ds.<N>`，N 比之前每一版都大（序號接續，不歸零） | 變體自己的序號規則 |
+| `ds_version.py` | 版號 `<BASE_VERSION>+ds.<N>`（4.0.0 以前是 `-ds.<N>`，照讀），N 比之前每一版都大（序號接續，不歸零） | 變體自己的序號規則 |
 | `release_ds.py` | 發版：`ds_version` → `base_sync_check` → `selftest_deepseek` → 基板 `release.py` | 同上 |
-| `base_sync_check.py`、`BASE_SYNC.json` | 每個基板檔逐位元組相同，或登記成覆寫並寫理由；`base_sync_check.py` 只是入口，呼叫基板 `tools/base_sync_check.py`（B6） | 登記表是變體才有的 |
-| `VARIANT.json` | `default_strength` light（基板 `safety_gate.py` 讀，B15）；`rules_section` 指向 `AGENTS_PROJECT_SECTION.md`（量必讀鏈時算進去，B19） | 基板的預設是 standard、範本是 `CLAUDE.md` |
+| `base_sync_check.py`、`BASE_SYNC.json` | 每個基板檔逐位元組相同，或登記成覆寫並寫理由；入口呼叫基板 `tools/base_sync_check.py` | 登記表是變體才有的 |
+| `VARIANT.json` | `default_strength` light；`rules_section` 指向 `AGENTS_PROJECT_SECTION.md`（量必讀鏈時算進去） | 基板的預設是 standard |
 | `install_deepseek.py` | 把本資料夾裝進 `<REPO>/DIRECTOR/adapters/deepseek/`，先備份、驗雜湊 | 基板 `install.py` 只裝 `tools/` |
-| `selftest_deepseek.py` | 本資料夾的測試 | 同上 |
-| `DSH_EFFORT_TABLE.json` | DSH 的 effort 表（off／low／high／max，出自 ds.7；`mechanical` 可用 off），給基板 `dispatch_check.py --table` 用（檔名不是 `EFFORT_TABLE*.json`，見根目錄 CHANGELOG「待總監」） | 基板預設表是 Claude 的等級（medium／xhigh） |
-| `AGENTS_PROJECT_SECTION.md` | 貼在專案 `AGENTS.md` 的總監段落 | 基板範本是 `CLAUDE.md` 用的 |
+| `selftest_deepseek.py` | 本資料夾的測試（每條 4.0.0 閘門和收工判斷都有，並各有改壞就要抓到的 mutation） | 同上 |
+| `DSH_EFFORT_TABLE.json` | DSH 的 effort 表（off／low／high／max），給基板 `dispatch_check.py --table` 用 | 基板預設表是 Claude 的等級 |
+| `AGENTS_PROJECT_SECTION.md` | 貼在專案 `AGENTS.md` 最上方的總監段落（由 `agents_section.py` 產生，不要手改） | 基板範本的 repo 位址不同 |
 | `DSH_OPERATIONS.md` | DSH 能力對照、開 worker 流程、省 token | 對應基板 `docs/11`（Claude 專用） |
-| `DSH_USER_GUIDE.md` | 給第一次用的人看的說明（出自 ds.7 README） | 基板 `docs/14` 是 Claude 畫面 |
+| `DSH_USER_GUIDE.md` | 給第一次用的人看的說明 | 基板 `docs/14` 是 Claude 畫面 |
+
+## 4.0.0 各項在 DSH 上怎麼做
+
+| 項目 | 在 DSH 上 |
+|---|---|
+| **P-LANG**（含 DW1） | DSH 沒有「回覆結束」和「使用者送出訊息」的 hook。替代：`dsh_audit.py closeout` 對最後回覆跑基板 `lang_check.py`（根 session 用 `--po`），語言不對就 FAIL；`dsh_dispatch.py` 要派工提示詞第一行是 `LANG: <語言>`，沒有就不印 GO，所以子代理一定拿到 `LANG:` 行。新 session 拿到語言的方式：DSH 每個 session 開頭都會讀專案 `AGENTS.md`（見 N11），總監段落裡有語言規則。 |
+| **R-13 重置時間** | DeepSeek 沒有官方的額度百分比、5 小時／每週視窗或重置時間（見「額度、重置時間、喚醒」），一律記 `RESET_AT: UNKNOWN`，改成每 30 分鐘輪詢。`dsh_usage.py` 的最後一行和 JSON 的 `quota` 都寫這個。 |
+| **N10 共同規則檔** | DSH 本來就讀 `AGENTS.md`，所以共用規則和 DSH 規則是同一個檔。`AGENTS_PROJECT_SECTION.md` 由 `agents_section.py` 從基板 `templates/AGENTS.md` 產生：基板段落一字不改（只把 repo 位址換成本變體），後面加一小段 DSH 專屬（293 B，上限 400 B）。基板改了就跑 `agents_section.py --write`；`agents_section.py`（預設 `--check`）不同就 exit 1，selftest `agents_section` 比對。其餘 DSH 專屬細節搬到本檔「DSH 專屬做法」，因為總監段落算在 24 KB 必讀鏈裡。 |
+| **N11 規則載入紀錄** | DSH 沒有「規則載入」事件，基板 `doctor.py --rules-load-record` 沒辦法當 hook 接。但 DSH 內建的 `@deepseek-ai/dsh-agent-instructions` 外掛會在每個 session（根和子代理都有）開頭放一則 `user/message`，`data.source` 是 `{"kind": "agent-instructions", "baseline": true, "changes": [{"action": "set", "path": "AGENTS.md", "digest": "<檔案 UTF-8 原文的 SHA-1>"}]}`，之後檔案改了會再放 `replace`／`remove`。`dsh_doctor.py --rules-load --project <REPO>` 讀最近 20 個（`--last`）cwd 是該專案的 session：沒有 AGENTS.md 是 `✗ ERROR RULES_LOAD_MISSING`（exit 1）；雜湊和現在的檔不同是 `~ WARN RULES_LOAD_STALE`（session 讀的是舊版）；沒有 AGENTS.md、沒有 session、沒有 Node 就是 `~ WARN RULES_LOAD_UNKNOWN`（exit 0）。一般 `dsh_doctor.py` 加 `--project` 時多一項 `rules_load` 檢查，不加就是 NOT_VERIFIED。加 `--record-out <資料夾>` 會把查過的 session 寫成基板 `doctor.py --rules-load` 讀的兩個檔（`sessions.jsonl` 每個 session 一行、`rules_load.jsonl` 有載入的才一行，欄位照 `runtime.rules_load` 預設），`director_work.json` 的 `runtime.rules_load.log`／`sessions_log` 指過去，基板 doctor 就查得到；這是事後轉檔，不是即時紀錄。限制：只查專案根目錄的 `AGENTS.md`，在子資料夾開的 session 不算；這是外掛內部格式，DSH 改版可能會變（變了就會是 MISSING／UNKNOWN，不會假裝 OK）。 |
+| **DW6 總監不改檔** | DSH 沒有「拿掉寫檔工具」的設定（見「權限」）。替代：總監 session 設環境變數 `DW_SESSION_ROLE=director`（基板 `runtime.roles.identity_env` 的預設），寫檔前跑 `dsh_guard.py --write-path <檔>`、跑指令前跑 `dsh_guard.py --command "<指令>"`：寫檔、`git commit`／`push` 等會印 `DW6 director_write`（勸告式，exit 1；`--mode block` exit 2）。`runtime.roles.director_may_write` 列的路徑（例如 `**/DIRECTOR/**`）不算。事後：`dsh_audit.py guard --root-director`（或 `runtime.roles.director_sessions`、`--director ID`）把總監 session 的每一次寫檔印成 `✗ ERROR DIRECTOR_WRITE [DW6]`、exit 1。基板 `gate_check.py` 是基板程式，變體不改它，所以「事後判 ERROR」由 `dsh_audit.py guard` 做，`dsh_audit.py closeout` 也會跑它，收工時一定查到。也可以把總監 session 開在唯讀沙箱，見「權限」。 |
+| **N1 整樹停止** | `pause_ctl.py on` 寫的 PAUSE 旗標：`dsh_dispatch.py` 第 0 關看到就不開新 worker；`dsh_guard.py --pause-flag` 每個指令都印 BLOCK。已經在跑的 worker 不會被停（DSH 沒有 hook），要靠它們讀 `RESUME_STATE` 和訊息自己停。 |
+| **N3 用量停止線** | 基板 `usage_line.py`：`dsh_dispatch.py` 第 3 關，到 85% 擋新的重工作，80% 印 NOTE。DeepSeek 沒有官方百分比，所以實際上是 `USAGE_UNKNOWN`，照基板規則不擋；有人自己在 `--usage-file` 寫了百分比才會擋。 |
+| **N7 危險指令** | 基板 `runtime.danger`（D01–D06）：事前 `dsh_guard.py --config director_work.json --command ...`（勸告式），事後 `dsh_audit.py guard --config director_work.json`（`✗ ERROR DANGER [Dxx]`，exit 1）。同一份設定、同一套基板函式。 |
+| **N13 回報要附實際輸出** | 在基板 `stop_gate.py` 裡，`dsh_audit.py closeout` 會跑它。 |
+| **N16 沒理由不准停** | 同上：最後回覆說要收工、待辦沒做完、又不是三種合法情況，closeout 就 FAIL，印 NEXT。第二次同一則回覆是 REPEAT，在 Claude Code 只提醒，這裡照樣 FAIL（沒有卡死問題：DSH 本來就不會被它擋住）。 |
+| **N17 喚醒鏈** | 同上，重置時間讀不到，所以基板 `stop_gate.py wake` 給 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT`。DSH 不能自己叫醒一個停下的 session（見「額度、重置時間、喚醒」），喚醒寫成「請使用者用系統排程」。 |
+| **B7 接點** | 呼叫工具前（`hook_guard.py --hook pre-tool`）、回覆結束（`stop_gate.py --hook stop`）、規則載入（`doctor.py --rules-load-record`）：DSH 都沒有對應事件，本平台不支援。替代：`dsh_guard.py`／`dsh_audit.py guard` 呼叫同一支 `hook_guard` 的函式；`dsh_audit.py closeout` 把最後回覆組成 Stop hook 同款 stdin JSON 餵 `stop_gate.py --hook stop --hook-format json`；規則載入改讀 DSH 自己的指令外掛紀錄（`dsh_doctor.py --rules-load`，`--record-out` 轉成基板格式）。 |
+| **N18 只有效能測試排隊** | 照基板 PERF／FUNC 分類。`selftest_deepseek.py` 全部是 FUNC（不量效能），可以和別人一起跑；基板全套 selftest 照基板規矩（拿 dwlock／重工作鎖）。 |
+| **預設裝在專案層級** | `install_deepseek.py` 只寫 `<REPO>/DIRECTOR/`；本變體沒有任何使用者層級的設定要裝（DSH 沒有 hook 可以裝），所以不問要不要裝到使用者層級。 |
+
+## 額度、重置時間、喚醒（R-13、N3、N17；查證結果）
+
+- **額度百分比、重置時間：NOT_AVAILABLE。** DeepSeek API 是預付餘額制。官方 API 文件「Get User Balance」（`GET /user/balance`，api-docs.deepseek.com）只回 `is_available` 和餘額；「Rate Limit」頁只寫併發限制和 429，沒有百分比、視窗或重置時間。DSH 桌面版（本機 0.2.2-rc.5 安裝包）的紀錄只有每一步的 token 數，額度用完時只有「沒有可用餘額，請儲值」的對話框。所以一律 `USAGE_UNKNOWN`／`RESET_AT: UNKNOWN`，每 30 分鐘輪詢，不用猜的數字。
+- **排程喚醒：NOT_AVAILABLE（給本流程用）。** DSH 有 `schedule_create` 工具，但它自己的系統提示寫明只能在使用者明確要求時建立或修改排程；總監不能自己排。DSH 也不能叫醒已經停下的 session。所以喚醒寫成「請使用者用系統排程」（例如 Windows 工作排程器在 `WAKE_AT` 時間開 DSH）。
+
+## 權限（DW6；查證結果）
+
+出處是本機 DSH 桌面版 0.2.2-rc.5 安裝包（`resources/app.asar`）裡各套件的原始碼和說明：
+- **沒有拿掉寫檔工具的設定。** `write`／`edit`／shell 工具一直都在。
+- **唯讀沙箱：** 檔案沙箱模式 `read-only` 會拒絕所有寫入（`FS_SANDBOX_DENIED`）；權限預設（`permissionPresets.presets`）可以把 `{sandbox: "read-only", approval: "never"}` 設成一組，`approval: "never"` 會自動拒絕每個請求（包括要求放寬沙箱）。子代理繼承父 session 的沙箱設定。
+- **限制：** 這是 session 層級的選擇，不是角色；總監也就不能寫自己的 `DIRECTOR/` 狀態檔，跟總監制「總監要寫 RESUME_STATE、決策登記」衝突；shell 指令是否全部受沙箱限制沒有實測（NOT_VERIFIED）。所以預設不用它，改用上面 `DW_SESSION_ROLE=director`＋`dsh_guard`＋事後 `dsh_audit.py guard`，並寫清楚這是勸告式、事後才抓得到。
+
+## hook 橋
+
+DSH 有實驗性的 hook 橋外掛（`@deepseek-ai/dsh-hooks-claude-code`）這個選項，但要改使用者層設定，本版不用，NOT_VERIFIED。
+
+## DSH 專屬做法（從舊 `AGENTS_PROJECT_SECTION.md` 搬來）
+
+- **總監和 worker**：總監是 DSH 根 session，PO 的代理人。Worker 是總監用 `subagent` 開的子代理，接 `<D>/orders/WO-*.md`；gate 完成、卡住、要決定時用 `send_message` 送 TASK REPORT 給總監，不直接問 PO。
+- **開 worker**：每次先跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_dispatch.py <工單> --prompt <提示詞檔> --repo <REPO>`，印出 `DSH_DISPATCH: GO` 才開，`cwd` 用它開的 worktree；BLOCKED 就照 NEXT 做。
+- **待決帳**：DSH 沒有網頁，`DIRECTOR/PENDING_METHOD` 寫 `file`；要 PO 回覆的事先記進 `<D>/PO_PENDING.md`，再用 `ask_user_question` 問。
+- **恢復**：壓縮或中斷後先跑 `python -I -X utf8 <D>/tools/resume_inject.py --file <RESUME_STATE.md>`，再照 `docs/06b_on_demand_procedures.md` 恢復。
+- **收工**：`python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（也跑 `guard`，只查被檢查的這個 session 和它的子代理，不查以前的 session 和別的專案；`--config` 讓 `runtime.roles.director_may_write` 列的路徑，例如總監自己的 `DIRECTOR/RESUME_STATE.md`，不算總監寫檔；session id 是 DSH 紀錄資料夾 `sessions/<專案>/<session id>/` 的名字，`--session lead` 會比對到每個根 session，只會檢查其中最新一則回覆；FAIL 照 NEXT 做完再收）；`dsh_usage.py --project-dir <REPO> --out <D>/usage.json`；`gate_check.py --final <D>`；要看每一筆危險指令和總監寫檔用 `dsh_audit.py guard`。
+- **安全**：push、公開、刪除、付費、帳號、使用者層設定要 PO 核准；這些不靠工具擋，總監一律先問 PO。
 
 ## 沿用上游
 
-除了根目錄 README 列的四個覆寫，基板檔全部原樣沿用。ds.7 自己的副本已經刪掉、改用基板 3.0.0：
-`safety_gate.py`（設定檢查、預設強度 B15）、`memory_size_check.py --chain`、`loop_guard.py`（打轉核心和 ds.7 兩條細判斷 B17）、`base_sync_check.py`、`readme_check.py`（B6）、`worktree.py`（worker worktree、cwd、temp）、`_common.py`（用量共用碼）、完成證據和 D6 檢查。
+除了根目錄 README 列的四個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
 `dsh_session.py` 的 `--worker-worktree`、`--cwd-check`、`--temp-env`、`--worktree-status` 只印 `MOVED: ... tools/worktree.py ...`，不做事。
 
 ## 拿掉（NOT_PORTED）
@@ -39,15 +85,15 @@
 |---|---|---|---|
 | PreToolUse 派工 hook（R6） | DSH 沒有工具呼叫前的 hook | 不跑 `dsh_dispatch` 也開得了 worker | `dsh_dispatch.py`；事後 `dispatch_check.py --log`、`gate_check.py --match --dispatch-log` exit 非 0 |
 | PostToolUse 動作紀錄 hook | 同上 | 沒有即時紀錄 | `dsh_audit.py build` 事後重建 |
-| Claude 專用工具：`hook_guard`、`setup_project_settings`、`poll_hint`、`doctor`、`context_probe`、`usage_report`、`usage_mix`、`transcript_audit`、`choice_reconcile`、`browser_check`、`tools/container/`；`docs/11`；Claude 範本 | 讀寫 Claude 的設定、紀錄、網頁 | 在 DSH 上不能用 | 上表的 `dsh_*`；檔案照基板留著（逐位元組相同），只是不跑 |
+| B7 hook 接點（`hook_guard --hook pre-tool`、`stop_gate --hook stop`、`doctor --rules-load-record`） | DSH 沒有對應事件 | 危險指令、總監寫檔、不該收工都不會被即時擋 | `dsh_guard.py`、`dsh_audit.py guard`／`closeout`、`dsh_doctor.py --rules-load`（上表） |
+| Claude 專用工具：`setup_project_settings`、`poll_hint`、`context_probe`、`usage_report`、`usage_mix`、`transcript_audit`、`choice_reconcile`、`browser_check`、`tools/container/`；`docs/11`；Claude 範本 | 讀寫 Claude 的設定、紀錄、網頁 | 在 DSH 上不能用 | 上表的 `dsh_*`；檔案照基板留著（逐位元組相同），只是不跑 |
 
 ## R6 護欄和已知繞過
 
 `dsh_dispatch.py` 是防手滑，不是安全邊界：
 - DSH 不跑它也能呼叫 `subagent`；代理也可以自己跑 `spec_gate.py approve`（Claude Code 有 hook 擋，DSH 沒有）。
 - 事後一定查得到：沒有 DISPATCH 行的派工，`dispatch_check.py --log` 和 `gate_check.py --match --dispatch-log` 會 exit 非 0；`dsh_audit.py build` 重建的紀錄裡，每一次 `subagent` 呼叫都有一行。
-- 推送、刪除、付費不靠工具擋，總監一律先問 PO。
 
 ## 版本
 
-本資料夾和 repo 同版：`VERSION` 是 `3.0.0-ds.8`，`BASE_VERSION` 是 `3.0.0`。改了什麼看根目錄 `CHANGELOG.md`。
+本資料夾和 repo 同版：`VERSION` 是 `4.0.0+ds.9`，`BASE_VERSION` 是 `4.0.0`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。

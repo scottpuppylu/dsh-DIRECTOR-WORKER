@@ -91,6 +91,37 @@ brought back (what entered the context). DSH logs token usage per model step, no
 DW prints is NOT_VERIFIED here. --since / --until go by each call's own time, as loops. It prints file paths, so keep
 its output local. One line per path, `READS <n>x <bytes> <path>`, then DSH_READS. Exit 0, 2 when it cannot read.
 
+closeout (4.0.0+ds.9, N2 / N13 / N16 / N17 and P-LANG) is the closing check. DSH has no hook (the experimental
+hook bridge plug-in needs user-level settings: not used, NOT_VERIFIED; see README), so it runs by discipline, after the fact, and stops
+nothing while an agent works. It takes the last reply (the newest root session of the filters, or --message-file FILE
+/ - for a reply not in a log yet), builds the same stdin JSON a Claude Code Stop hook gets (session_id, cwd,
+hook_event_name Stop, stop_hook_active false, last_assistant_message) and runs the base stop_gate.py --hook stop
+--hook-format json on it, then the base lang_check.py on the reply (--po for a root session or --message-file; --po /
+--not-po override). Since 4.0.0+ds.9 it also runs guard (below) with the same --config on the session whose reply it
+checks and that session's subagents only (not on every other log the filters match: older rounds, other projects),
+the reply's root session counted as the Director when the reply goes to the PO (--director / --root-director add more):
+`STEP guard: OK|ERROR|SKIP|INVALID`. A stop_gate block (or its repeat for the same reply), a lang_check ERROR or a
+guard ERROR is FAIL, with one NEXT line per rule; --message-file with no session filter has no log to guard (SKIP
+and a NEXT line, the verdict unchanged). The reset time is RESET_AT UNKNOWN (DeepSeek publishes none), so the wake
+step is a 30-minute poll that the user schedules.
+
+  python -I -X utf8 adapters/deepseek/dsh_audit.py closeout --session <Director session id> --config director_work.json
+      [other session filters] [--events FILE ...]
+      [--message-file FILE|- [--session-id ID]] [--config director_work.json] [--now ISO] [--po|--not-po]
+      [--director ID ...] [--root-director] [--json]
+
+Last line `CLOSEOUT: PASS|FAIL|INVALID (after the fact ...)`; exit 0 PASS, 1 FAIL, 2 INVALID / NOT_RUN.
+
+guard (4.0.0+ds.9, N7 and DW6) runs the base hook_guard.py checks on the rebuilt calls of the same sessions, with the
+same director_work.json: runtime.danger rules D01-D06 on every shell / write call, and for a session marked director
+(runtime.roles.director_sessions, --director ID, or --root-director for every root session) every write
+(runtime.roles.write_tools, git commits and pushes) as DW6. One `✗ ERROR DANGER [Dxx]` / `✗ ERROR DIRECTOR_WRITE
+[DW6]` line each (file names only), then DSH_GUARD; exit 1 when it found one, 0 none, 2 NOT_RUN. It reports what
+already ran; DSH_GUARD cannot undo it.
+
+  python -I -X utf8 adapters/deepseek/dsh_audit.py guard [same session filters] [--events FILE ...]
+      [--config director_work.json] [--director ID ...] [--root-director] [--json]
+
 Exit codes: 0 written / verified / no loop found, 1 refused (output exists without --force) or a write problem, or
 loops found something, 2 cannot run (no Node for zstd, sessions root missing, nothing to audit, a read error, bad
 usage). Requires Node 22+ for zstd; there is no
@@ -780,11 +811,14 @@ def in_window(ts, since=None, until=None):
     return not ((since and moment < since) or (until and moment >= until))
 
 
-def event_sources(args, warnings, skipped, by_calls=False):
+def event_sources(args, warnings, skipped, by_calls=False, catalog_out=None):
     """[(session id, agent id, events)] for loops / inject: the --events files (plain JSONL, one session each), else
     the DSH session logs that pass the filters (raises DshError / NodeMissing when they cannot be read). by_calls
-    (2.5.0-ds.6, loops): the dates are left to the per-call window."""
+    (2.5.0-ds.6, loops): the dates are left to the per-call window. The --events files pass --session too (4.0.0+ds.9
+    review P2-5; the date and folder filters stay for the logs). catalog_out (a dict) gets the child -> name / parent
+    catalog of the logs."""
     if getattr(args, "events", None):
+        only = argparse.Namespace(session=getattr(args, "session", None) or [], project_dir=[], since=None, until=None)
         selected = []
         for name in args.events:
             path = pathlib.Path(name)
@@ -795,13 +829,19 @@ def event_sources(args, warnings, skipped, by_calls=False):
             warnings.extend(f"{path.name}: {note}" for note in noted)
             header_id, _, _, worker, _ = header_info(events, path.stem)
             agent, _ = dsh.session_agent(header_id, "worker" if worker else "director", {}, None)
+            if not matches_session(only, header_id, None, None, agent, {}):
+                skipped.append({"session_id": header_id, "reason": "--session does not match"})
+                continue
             selected.append((header_id, agent or header_id, events))
         return selected
     sessions, projections, catalog = session_files(args, warnings)
     if not sessions:
         raise dsh.DshError("no DSH session logs found")
-    return [(item[3], item[4], item[2]) for item in
-            selected_sessions(args, sessions, projections, catalog, warnings, skipped, by_calls)]
+    selected = [(item[3], item[4], item[2]) for item in
+                selected_sessions(args, sessions, projections, catalog, warnings, skipped, by_calls)]
+    if catalog_out is not None:
+        catalog_out.update(catalog)
+    return selected
 
 
 def loops(args):
@@ -1280,6 +1320,370 @@ def cmd_reads(args):
     return 0
 
 
+# ---------------------------------------------------------------- closeout (4.0.0+ds.9: N2, N13, N16, N17, P-LANG)
+
+CLOSEOUT_VERSION = 1
+CLOSEOUT_TIMEOUT = 120
+STOP_STATE = re.compile(r"^STOP_GATE:[ \t]+(PASS|BLOCK|REMIND)\b(.*)$")
+LANG_STATE = re.compile(r"^LANG_CHECK:[ \t]+(OK|WARN|ERROR|SKIP)\b")
+CLOSEOUT_NEXT = {
+    "N16": "do the next doable item the STOP_GATE line names, then run closeout again (the only legal stops: "
+           "BLOCKED_ON_PO in the reply or the todo file, the usage stop line, all done)",
+    "N17": "record the next wake for every window: python -I -X utf8 tools/stop_gate.py wake --window 5h --reset "
+           "UNKNOWN --write [--config CFG] (and --window week); DeepSeek publishes no reset time, so it is RESET_AT: "
+           "UNKNOWN and a poll every 30 minutes, and the wake itself is for the user to schedule with the system "
+           "scheduler (or to ask DSH for schedule_create)",
+    "N13": "paste the real output in a ``` block or name a file that exists (log, evidence record), then run closeout "
+           "again",
+    "N2": "a request or dispatch went out: record WAKE_AT (or a timer) to check its ACK",
+    "lang": "rewrite the reply in the user's language (lang_check.py names the line where it drifted), then run "
+            "closeout again",
+    "repeat": "the same reply was already refused once: fix what the STOP_GATE line names before closing again",
+    "guard": "a logged call broke a runtime.danger rule (Dxx) or a Director session wrote (DW6): it already ran, so "
+             "undo it or hand the change to a worker, say so in the report, then run closeout again (dsh_audit.py "
+             "guard lists every call)",
+    "guard_skip": "--message-file alone names no session log, so guard did not run: add --session / --project-dir / "
+                  "--events to check the calls too",
+}
+
+
+def reply_text(event):
+    """The written text of one assistant/message event (its "text" parts; reasoning is left out), or ""."""
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    message = data.get("message") if isinstance(data.get("message"), dict) else {}
+    parts = message.get("content") if isinstance(message.get("content"), list) else []
+    return "\n".join(str(part.get("text") or "") for part in parts
+                     if isinstance(part, dict) and part.get("type") == "text").strip()
+
+
+def last_reply(events):
+    """(text, event time) of the session's last assistant message that carries written text; (None, None) if none."""
+    for event in reversed(events):
+        if event.get("type") == "assistant/message":
+            text = reply_text(event)
+            if text:
+                return text, event.get("time")
+    return None, None
+
+
+def closeout_target(args, warnings, skipped):
+    """{"session_id", "agent_id", "worker", "cwd", "text", "ms", "picked"} of the reply to check: --message-file, else
+    the selected session's last reply. Several sessions: the latest reply of a root (Director) session, else of any
+    (named in "picked"). Raises DshError when there is no reply to check."""
+    if args.message_file:
+        try:
+            text = (sys.stdin.read() if args.message_file == "-"
+                    else pathlib.Path(args.message_file).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            raise dsh.DshError(f"cannot read {args.message_file}: {error}") from error
+        return {"session_id": args.session_id or "dsh-closeout", "agent_id": None, "worker": False,
+                "cwd": os.getcwd(), "text": text, "ms": None, "picked": None}
+    found = []
+    for header_id, agent_id, events in event_sources(args, warnings, skipped):
+        text, ms = last_reply(events)
+        if text is None:
+            continue
+        _, cwd, _, worker, _ = header_info(events, header_id)
+        found.append({"session_id": header_id, "agent_id": agent_id, "worker": worker, "cwd": cwd or os.getcwd(),
+                      "text": text, "ms": ms if isinstance(ms, (int, float)) else -1, "picked": None})
+    if not found:
+        raise dsh.DshError("no session with a written assistant reply matches the filters")
+    roots = [item for item in found if not item["worker"]] or found
+    chosen = max(roots, key=lambda item: item["ms"])
+    if len(found) > 1:
+        chosen["picked"] = f"{len(found)} sessions matched; checked the latest root reply (name one with --session)"
+    return chosen
+
+
+def run_base(name, argv, stdin_text):
+    """(exit code, stdout lines, stderr text) of a base tool run as its own process, stdin_text on its stdin."""
+    import subprocess  # noqa: PLC0415  (only closeout starts processes)
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool_file(name))] + argv, input=stdin_text,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                              timeout=CLOSEOUT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, [], f"{type(error).__name__}: {error}"
+    return done.returncode, (done.stdout or "").splitlines(), done.stderr or ""
+
+
+def stop_verdict(code, lines, err):
+    """(state, why) of stop_gate.py --hook stop --hook-format json: BLOCK (decision block), REPEAT (blocked once
+    before, so the hook only reminds: closeout still fails, DSH has no hook loop that retries), REMIND, PASS or
+    INVALID."""
+    for line in lines:
+        if line.lstrip().startswith("{"):
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(data, dict) and data.get("decision") == "block":
+                reason = str(data.get("reason") or "")
+                return "BLOCK", reason[len("STOP_GATE: BLOCK "):] if reason.startswith("STOP_GATE: BLOCK ") else reason
+    for line in lines:
+        if line.startswith("~ WARN STOP_GATE_CONFIG"):
+            return "INVALID", line
+        found = STOP_STATE.match(line)
+        if found:
+            state, why = found.group(1), found.group(2).strip()
+            if state == "REMIND" and why.startswith("(already blocked once)"):
+                return "REPEAT", why
+            if state != "BLOCK":
+                return state, why
+    return "INVALID", f"stop_gate.py exit {code}, no verdict: {(err or ' '.join(lines))[-300:]}"
+
+
+SCOPE_DEPTH = 8  # subagent levels closeout follows below the checked session (DSH delegationDepth is far less)
+
+
+def child_ids(session_id, events, rows, catalog):
+    """The subagent session ids of one session: named in its own subagent/catalog events, in the projection catalog
+    (parent), or by a read log's header parentSession."""
+    found = set()
+    for event in events:
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        child = data.get("childId")
+        if event.get("type") == "subagent/catalog" and isinstance(child, str) and child and child != session_id:
+            found.add(child)
+    found.update(child for child, entry in catalog.items()
+                 if isinstance(entry, dict) and entry.get("parent") == session_id and child != session_id)
+    for other_id, _, other_events in rows:
+        if other_id != session_id and header_info(other_events, other_id)[4] == session_id:
+            found.add(other_id)
+    return found
+
+
+def closeout_scope(args, target_id, warnings, skipped):
+    """4.0.0+ds.9 review P1-1: [(session id, agent id, events)] of the session closeout checks and its subagents (any
+    depth, SCOPE_DEPTH at most), and nothing else: not the other root sessions of the logs (other projects, older
+    rounds). The --events files are all read and kept by the same rule; the logs are read by id, level by level."""
+    gargs = argparse.Namespace(**vars(args))
+    gargs.project_dir, gargs.since, gargs.until = [], None, None  # a subagent may run in a worktree, later
+    catalog, rows = {}, {}
+    if args.events:
+        gargs.session = []
+        for row in event_sources(gargs, warnings, skipped):
+            rows.setdefault(row[0], row)
+    keep, level = {target_id}, {target_id}
+    for _ in range(SCOPE_DEPTH + 1):
+        if not args.events:
+            wanted = sorted(item for item in level if item not in rows)
+            if wanted:
+                gargs.session = wanted
+                for row in event_sources(gargs, warnings, skipped, catalog_out=catalog):
+                    rows.setdefault(row[0], row)
+        found = set()
+        for session_id in level:
+            if session_id in rows:
+                found |= child_ids(session_id, rows[session_id][2], list(rows.values()), catalog)
+        level = found - keep
+        if not level:
+            break
+        keep |= level
+    return [rows[item] for item in sorted(keep) if item in rows]
+
+
+def closeout_guard(args, po, target):
+    """4.0.0+ds.9: (state, findings, note) of guard on the session closeout checked: ERROR (a finding), OK, SKIP
+    (--message-file with no session filter: no log to read) or INVALID (config or logs unreadable). The reply's root
+    session is the Director when the reply goes to the PO (the same rule as --po), so its writes are DW6. Review P1-1:
+    only that session and its subagents are guarded (closeout_scope), not every log that passes the filters;
+    --message-file with filters keeps the filtered logs (no session of its own in them)."""
+    if args.message_file and not (args.events or args.session or args.project_dir or args.since or args.until):
+        return "SKIP", [], "no session log selected (--message-file alone)"
+    gargs = argparse.Namespace(**vars(args))
+    gargs.root_director = bool(args.root_director or po)
+    sources, warnings, skipped = None, [], []
+    try:
+        if not args.message_file:
+            sources = closeout_scope(args, target["session_id"], warnings, skipped)
+            if not any(row[0] == target["session_id"] for row in sources):
+                return "INVALID", [], f"the log of {target['session_id']} was not found again"
+        result = guard(gargs, sources)
+    except ValueError as error:
+        return "INVALID", [], f"config: {error}"
+    except (dsh.DshError, dsh.NodeMissing) as error:
+        return "INVALID", [], str(error)
+    counts = result["counts"]
+    scope = f" scope={target['session_id']}+{len(sources) - 1}" if sources is not None else ""
+    note = f"sessions={result['sessions']}{scope} calls={result['calls']} danger={counts['DANGER']} " \
+           f"director_write={counts['DIRECTOR_WRITE']}"
+    return ("ERROR" if result["findings"] else "OK"), result["findings"], note
+
+
+def closeout(args):
+    """The closeout result dict (raises DshError / NodeMissing when the logs cannot be read)."""
+    warnings, skipped = [], []
+    target = closeout_target(args, warnings, skipped)
+    po = (not target["worker"]) if args.po is None else args.po
+    call = {"session_id": target["session_id"], "cwd": target["cwd"], "hook_event_name": "Stop",
+            "stop_hook_active": False, "last_assistant_message": target["text"]}
+    argv = ["--hook", "stop", "--hook-format", "json"]
+    argv += ["--config", args.config] if args.config else []
+    argv += ["--now", args.now] if args.now else []
+    code, lines, err = run_base("stop_gate.py", argv, json.dumps(call, ensure_ascii=False))
+    stop_state, stop_why = stop_verdict(code, lines, err)
+    notes = [line for line in lines if line.startswith("~ ")]
+    argv = ["-"] + (["--po"] if po else []) + (["--config", args.config] if args.config else [])
+    code, lines, err = run_base("lang_check.py", argv, target["text"])
+    found = [LANG_STATE.match(line) for line in lines]
+    lang_line = next((line for line, hit in zip(lines, found) if hit), "")
+    lang_state = next((hit.group(1) for hit in found if hit), None)
+    if code == 2 or lang_state is None:
+        lang_state, lang_line = "INVALID", f"lang_check.py exit {code}: {(err or ' '.join(lines))[-300:]}"
+    elif code == 1:
+        lang_state = "ERROR"
+    lang_notes = [line.strip() for line in lines if line.lstrip().startswith(("~ WARN", "✗ ERROR"))]
+    guard_state, guard_rows, guard_note = closeout_guard(args, po, target)
+    failed = stop_state in ("BLOCK", "REPEAT") or lang_state == "ERROR" or guard_state == "ERROR"
+    verdict = "FAIL" if failed else ("INVALID" if "INVALID" in (stop_state, lang_state, guard_state) else "PASS")
+    nexts = []
+    if stop_state in ("BLOCK", "REPEAT"):
+        nexts += [CLOSEOUT_NEXT[rule] for rule in ("N16", "N17", "N13") if f"{rule}:" in stop_why]
+        nexts += [CLOSEOUT_NEXT["repeat"]] if stop_state == "REPEAT" else []
+    if "N2:" in stop_why and stop_state in ("REMIND", "BLOCK", "REPEAT"):
+        nexts.append(CLOSEOUT_NEXT["N2"])
+    if lang_state == "ERROR":
+        nexts.append(CLOSEOUT_NEXT["lang"])
+    if guard_state in ("ERROR", "SKIP"):
+        nexts.append(CLOSEOUT_NEXT["guard" if guard_state == "ERROR" else "guard_skip"])
+    return {"tool": TOOL, "command": "closeout", "version": CLOSEOUT_VERSION, "verdict": verdict,
+            "session_id": target["session_id"], "agent_id": target["agent_id"], "po": po,
+            "reply_chars": len(target["text"]), "at": dsh.iso_from_ms(target["ms"]) if target["ms"] not in (None, -1)
+            else None, "picked": target["picked"],
+            "stop_gate": {"state": stop_state, "why": stop_why, "notes": notes},
+            "lang": {"state": lang_state, "line": lang_line, "notes": lang_notes},
+            "guard": {"state": guard_state, "note": guard_note, "findings": guard_rows},
+            "next": nexts, "warnings": warnings, "skipped": skipped}
+
+
+def cmd_closeout(args):
+    try:
+        result = closeout(args)
+    except (dsh.DshError, dsh.NodeMissing) as error:
+        print(f"NOT_RUN {error}")
+        print("CLOSEOUT: INVALID nothing checked")
+        return 2
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+    else:
+        print(f"CLOSEOUT session={result['session_id']} agent={result['agent_id'] or '-'} "
+              f"po={'yes' if result['po'] else 'no'} reply_chars={result['reply_chars']} at={result['at'] or '-'}")
+        if result["picked"]:
+            print(f"  ~ NOTE {result['picked']}")
+        print(f"STEP stop_gate: {result['stop_gate']['state']} {result['stop_gate']['why']}".rstrip())
+        for line in result["stop_gate"]["notes"]:
+            print(f"  {line}")
+        print(f"STEP lang: {result['lang']['state']} {result['lang']['line']}".rstrip())
+        for line in result["lang"]["notes"][:5]:
+            print(f"  {line}")
+        print(f"STEP guard: {result['guard']['state']} {result['guard']['note']}".rstrip())
+        for row in result["guard"]["findings"][:5]:
+            detail = f"target={row['target']}" if row["kind"] == "DIRECTOR_WRITE" else row["what"]
+            print(f"  ✗ ERROR {row['kind']} [{row['rule']}] {detail} session={row['session_id']} call={row['call']}")
+        for line in result["next"]:
+            print(f"NEXT: {line}")
+        for warning in result["warnings"][:8]:
+            print(f"  ~ {warning}")
+        print(f"CLOSEOUT: {result['verdict']} (after the fact: DSH has no hook, nothing was stopped while it ran)")
+    return {"PASS": 0, "FAIL": 1}.get(result["verdict"], 2)
+
+
+# ---------------------------------------------------------------- guard (4.0.0+ds.9: N7 danger, DW6 director writes)
+
+GUARD_VERSION = 1
+GUARD_TOOLS = {"pwsh": "PowerShell", "powershell": "PowerShell", "bash": "Bash", "sh": "Bash", "zsh": "Bash",
+               "write": "Write", "edit": "Edit"}  # DSH's shell and file-write tools as the base hook names them
+
+
+def guard_calls(events, session_id, cwd):
+    """[(call number, tool_use_id, time, hook input)] of the shell and file-write calls of one session: the nested
+    run_code calls (ptc-dispatch) and the top-level calls, as base hook_guard.py --hook pre-tool reads them."""
+    calls, number = [], 0
+    for event in events:
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        kind = event.get("type")
+        if kind not in ("tool/ptc-dispatch", "tool/call"):
+            continue
+        number += 1
+        name = data.get("name") if isinstance(data.get("name"), str) else ""
+        tool = GUARD_TOOLS.get(name.lower())
+        if not tool:
+            continue
+        arguments = encodable(parse_arguments(data.get("arguments")))
+        call = {"session_id": session_id, "cwd": cwd, "tool_name": tool,
+                "tool_input": arguments if isinstance(arguments, dict) else {"command": text_of(arguments)}}
+        calls.append((number, data.get("subCallId") if kind == "tool/ptc-dispatch" else data.get("callId"),
+                      dsh.iso_from_ms(event.get("time")), call))
+    return calls
+
+
+def guard(args, sources=None):
+    """The guard result dict: base runtime.danger rules (N7) on every shell / write call, and every write of a session
+    marked director (DW6, runtime.roles), checked after the fact with the base hook_guard functions and the same
+    config. sources: [(session id, agent id, events)] already chosen (closeout_scope), else the filters pick them.
+    Raises ValueError for an unreadable config, DshError / NodeMissing for unreadable logs."""
+    hook = load_local("hook_guard")
+    rt = hook.load_runtime()
+    settings, _ = rt.load_runtime(args.config)
+    rules, problems = hook.danger_rules(settings.get("danger") or {})
+    roles = dict(settings.get("roles") or {})
+    named = set(roles.get("director_sessions") or []) | set(args.director or [])
+    write_tools = list(roles.get("write_tools") or []) + ["Write", "Edit"]
+    home = hook.rule_path(str(pathlib.Path.home()), None)
+    warnings, skipped, findings, total, sessions = [], [], [], 0, 0
+    for header_id, agent_id, events in (sources if sources is not None else event_sources(args, warnings, skipped)):
+        _, cwd, _, worker, _ = header_info(events, header_id)
+        director = header_id in named or agent_id in named or (args.root_director and not worker)
+        sessions += 1
+        for number, call_id, ts, call in guard_calls(events, header_id, cwd):
+            total += 1
+            lines, written, call_cwd, gits = hook.call_facts(call, write_tools)
+            where = {"session_id": header_id, "agent_id": agent_id, "call": number, "tool_use_id": call_id,
+                     "tool": call["tool_name"], "at": ts}
+            if director:
+                what = hook.director_write(roles, written, gits, call_cwd, home)
+                if what:
+                    findings.append({**where, "kind": "DIRECTOR_WRITE", "rule": "DW6",
+                                     "target": pathlib.PurePath(str(what)).name or str(what)})
+            hit = hook.danger_hit(rules, lines, written, call_cwd, home)
+            if hit:
+                findings.append({**where, "kind": "DANGER", "rule": hit["id"], "what": hit["what"]})
+    counts = {kind: sum(1 for row in findings if row["kind"] == kind) for kind in ("DANGER", "DIRECTOR_WRITE")}
+    return {"tool": TOOL, "command": "guard", "version": GUARD_VERSION, "sessions": sessions, "calls": total,
+            "counts": counts, "findings": findings, "rule_problems": problems,
+            "directors": sorted(named) + (["<every root session>"] if args.root_director else []),
+            "warnings": warnings, "skipped": skipped}
+
+
+def cmd_guard(args):
+    try:
+        result = guard(args)
+    except ValueError as error:
+        print(f"NOT_RUN config: {error}")
+        return 2
+    except (dsh.DshError, dsh.NodeMissing) as error:
+        print(f"NOT_RUN {error}")
+        return 2
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+        return 1 if result["findings"] else 0
+    for row in result["findings"]:
+        detail = f"target={row['target']}" if row["kind"] == "DIRECTOR_WRITE" else row["what"]
+        print(f"✗ ERROR {row['kind']} [{row['rule']}] {detail} session={row['session_id']} agent={row['agent_id']} "
+              f"call={row['call']} tool={row['tool']} id={row['tool_use_id']} at={row['at']}")
+    for problem in result["rule_problems"]:
+        print(f"~ WARN DANGER_RULES_INVALID {problem}; this rule is not checked")
+    if not result["directors"]:
+        print("~ NOTE no session is marked director (runtime.roles.director_sessions, --director, --root-director): "
+              "DW6 writes are not checked")
+    for warning in result["warnings"][:8]:
+        print(f"  ~ {warning}")
+    print(f"DSH_GUARD sessions={result['sessions']} calls={result['calls']} danger={result['counts']['DANGER']} "
+          f"director_write={result['counts']['DIRECTOR_WRITE']} (after the fact: DSH has no hook, nothing was blocked)")
+    return 1 if result["findings"] else 0
+
+
 def cmd_verify(args):
     """Delegate to audit_log.py verify (same format, same checks, same exit codes)."""
     argv = ["audit_log.py", "verify"]
@@ -1390,6 +1794,55 @@ def main(argv=None):
                               help="plain JSONL event files, one session each (synthetic fixtures), instead of the logs")
     reads_parser.add_argument("--top", type=int, default=20, help="paths listed (default 20)")
     reads_parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    closeout_parser = sub.add_parser("closeout", help="4.0.0+ds.9: the closing check after the fact (base stop_gate "
+                                     "--hook stop on the last reply: N2 / N13 / N16 / N17; lang_check --po)")
+    closeout_parser.add_argument("--log-root", "--sessions-root", dest="log_root",
+                                     help="DSH sessions root (default %%USERPROFILE%%\\.dsh\\sessions)")
+    closeout_parser.add_argument("--cache-root", help="DSH projection cache root, for agent names")
+    closeout_parser.add_argument("--project-dir", action="append", default=[],
+                                     help="only sessions whose cwd is this folder or below (repeatable)")
+    closeout_parser.add_argument("--since", help="local date YYYY-MM-DD, inclusive (session start)")
+    closeout_parser.add_argument("--until", help="local date YYYY-MM-DD, inclusive (session start)")
+    closeout_parser.add_argument("--session", action="append", default=[],
+                                     help="only this session id / id prefix / agent name (repeatable)")
+    closeout_parser.add_argument("--events", nargs="+", metavar="FILE",
+                                     help="plain JSONL event files (fixtures), one session each, not the logs")
+    closeout_parser.add_argument("--message-file",
+                                 help="check this text (a file, or - for stdin) instead of a session's last reply")
+    closeout_parser.add_argument("--session-id", help="with --message-file: the session id stop_gate keys its state on")
+    closeout_parser.add_argument("--config", help="director_work.json (runtime.stop_gate, runtime.usage, language)")
+    closeout_parser.add_argument("--now", help="ISO time instead of the clock (tests)")
+    who = closeout_parser.add_mutually_exclusive_group()
+    who.add_argument("--po", dest="po", action="store_true", default=None,
+                     help="the reply goes to the PO: lang_check --po (default for a root session and --message-file)")
+    who.add_argument("--not-po", dest="po", action="store_false", help="a worker reply: language drift only warns")
+    closeout_parser.add_argument("--director", action="append", default=[],
+                                 help="4.0.0+ds.9, the guard step: this session id / agent name is the Director too")
+    closeout_parser.add_argument("--root-director", action="store_true",
+                                 help="4.0.0+ds.9, the guard step: every root session is the Director (on by default "
+                                      "when the reply goes to the PO)")
+    closeout_parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    guard_parser = sub.add_parser("guard", help="4.0.0+ds.9: base runtime.danger rules (N7) and director writes "
+                                  "(DW6, runtime.roles) on the logged calls, after the fact")
+    guard_parser.add_argument("--log-root", "--sessions-root", dest="log_root",
+                                  help="DSH sessions root (default %%USERPROFILE%%\\.dsh\\sessions)")
+    guard_parser.add_argument("--cache-root", help="DSH projection cache root, for agent names")
+    guard_parser.add_argument("--project-dir", action="append", default=[],
+                                  help="only sessions whose cwd is this folder or below (repeatable)")
+    guard_parser.add_argument("--since", help="local date YYYY-MM-DD, inclusive (session start)")
+    guard_parser.add_argument("--until", help="local date YYYY-MM-DD, inclusive (session start)")
+    guard_parser.add_argument("--session", action="append", default=[],
+                                  help="only this session id / id prefix / agent name (repeatable)")
+    guard_parser.add_argument("--events", nargs="+", metavar="FILE",
+                                  help="plain JSONL event files (fixtures), one session each, not the logs")
+    guard_parser.add_argument("--config", help="director_work.json (runtime.danger, runtime.roles; the same file "
+                              "hook_guard.py --hook pre-tool reads)")
+    guard_parser.add_argument("--director", action="append", default=[],
+                              help="this session id / agent name is the Director (repeatable; adds to "
+                                   "runtime.roles.director_sessions)")
+    guard_parser.add_argument("--root-director", action="store_true",
+                              help="every root (non-subagent) session is the Director")
+    guard_parser.add_argument("--json", action="store_true", help="print the result as JSON")
     verify_parser = sub.add_parser("verify", help="delegate to audit_log.py verify (hash chain, anchors)")
     verify_parser.add_argument("--log", required=True, help="audit JSONL file to verify")
     verify_parser.add_argument("--from", dest="from_seq", type=int)
@@ -1422,6 +1875,13 @@ def main(argv=None):
             print("NOT_RUN --top must be 1 or more")
             return 2
         return cmd_reads(a)
+    if a.command == "closeout":
+        if a.session_id and not a.message_file:
+            print("NOT_RUN --session-id goes with --message-file (a session's reply is keyed on its own id)")
+            return 2
+        return cmd_closeout(a)
+    if a.command == "guard":
+        return cmd_guard(a)
     return cmd_verify(a)
 
 

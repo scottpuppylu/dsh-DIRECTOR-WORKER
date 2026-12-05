@@ -1,15 +1,18 @@
-r"""dsh version rule (3.0.0-ds.8, PO 2026-11-28): the -ds.N serial continues from the last dsh release and never
-starts again at 1 when the base version changes (2.6.0-ds.7 -> 3.0.0-ds.8, never 3.0.0-ds.1).
+r"""dsh version rule (3.0.0-ds.8, PO 2026-11-28): the ds.N serial continues from the last dsh release and never
+starts again at 1 when the base version changes (2.6.0-ds.7 -> 3.0.0-ds.8, never 3.0.0-ds.1). 4.0.0+ds.9 (base 4.0.0
+B8a): a new version is written <x.y.z>+ds.<N>; the released -ds.<N> versions keep their old mark and are read as before
+(both marks share one serial: 3.0.0-ds.8 -> 4.0.0+ds.9).
 
   python -I -X utf8 adapters/deepseek/ds_version.py check [--repo DIR] [--head] [--remote NAME]
   python -I -X utf8 adapters/deepseek/ds_version.py next  [--repo DIR]
 
-check  VERSION is <BASE_VERSION>-ds.<N> (BASE_VERSION: the base version this variant is a copy of), the first
-       `## ` heading of CHANGELOG.md is that version, and N is above every other ds serial: the `## <x.y.z>-ds.<n>`
-       headings of CHANGELOG.md and the tags v<x.y.z>-ds.<n> (local tags; with --remote also the remote's, read with
+check  VERSION is <BASE_VERSION>+ds.<N> (BASE_VERSION: the base version this variant is a copy of), the first
+       `## ` heading of CHANGELOG.md is that version, and N is above every other ds serial: the `## <x.y.z>[+-]ds.<n>`
+       headings of CHANGELOG.md and the tags v<x.y.z>[+-]ds.<n> (local tags; with --remote also the remote's, read with
        git ls-remote). --head reads VERSION, BASE_VERSION and CHANGELOG.md from HEAD (what release_ds.py releases)
-       instead of the working tree. A serial that skips numbers is a note, not a failure.
-next   prints the next version: <BASE_VERSION>-ds.<highest serial + 1>.
+       instead of the working tree. A serial that skips numbers is a note, not a failure; a VERSION with the old
+       -ds.<N> mark is a note too (write +ds.<N> next time).
+next   prints the next version: <BASE_VERSION>+ds.<highest serial + 1>.
 
 The base tools/release.py compares (upstream version, serial) as one pair, so it alone would let 3.0.0-ds.1 follow
 2.6.0-ds.7; release_ds.py runs this check first. Last line `DS_VERSION: PASS|FAIL|INVALID ...`. Exit 0 PASS, 1 FAIL,
@@ -21,10 +24,10 @@ import re
 import subprocess
 import sys
 
-SHAPE = re.compile(r"^(\d+\.\d+\.\d+)-ds\.(\d+)$")
-HEADING = re.compile(r"^##[ \t]+v?(\d+\.\d+\.\d+)-ds\.(\d+)(?=[（(\s]|$)", re.M)
+SHAPE = re.compile(r"^(\d+\.\d+\.\d+)([+-])ds\.(\d+)$")  # 4.0.0+ds.9: + (base B8a); - = released
+HEADING = re.compile(r"^##[ \t]+v?(\d+\.\d+\.\d+[+-])ds\.(\d+)(?=[（(\s]|$)", re.M)
 TOP = re.compile(r"^##[ \t]+v?(\S+?)(?:[（(\s]|$)", re.M)
-TAG = re.compile(r"^v?(\d+\.\d+\.\d+)-ds\.(\d+)$")
+TAG = re.compile(r"^v?(\d+\.\d+\.\d+[+-])ds\.(\d+)$")
 
 
 class Invalid(Exception):
@@ -74,22 +77,24 @@ def check(repo, head=False, remote=None):
     lines, problems = [], []
     m = SHAPE.match(version)
     if not m:
-        return "FAIL", [f"  - VERSION {version!r} is not <x.y.z>-ds.<N>"]
-    upstream, serial = m.group(1), int(m.group(2))
+        return "FAIL", [f"  - VERSION {version!r} is not <x.y.z>+ds.<N>"]
+    upstream, mark, serial = m.group(1), m.group(2), int(m.group(3))
     if upstream != base:
-        problems.append(f"VERSION {version} does not start with BASE_VERSION {base} (write {base}-ds.<N>)")
+        problems.append(f"VERSION {version} does not start with BASE_VERSION {base} (write {base}+ds.<N>)")
+    if mark == "-":
+        lines.append(f"  ~ note: VERSION {version} uses the old -ds.<N> mark; write {base}+ds.{serial} (base 4.0.0 B8a)")
     top = TOP.search(changelog)
     if not top or top.group(1) != version:
         problems.append(f"the first CHANGELOG.md heading is {top.group(1) if top else 'missing'}, not {version}")
-    older = {f"CHANGELOG {u}-ds.{n}": int(n) for u, n in HEADING.findall(changelog) if f"{u}-ds.{n}" != version}
+    older = {f"CHANGELOG {u}ds.{n}": int(n) for u, n in HEADING.findall(changelog) if f"{u}ds.{n}" != version}
     for name, n in tag_serials(repo, remote).items():
-        if TAG.match(name) and f"{TAG.match(name).group(1)}-ds.{n}" != version:
+        if TAG.match(name) and f"{TAG.match(name).group(1)}ds.{n}" != version:
             older[f"tag {name}"] = n
     previous = max(older.values(), default=0)
     if serial <= previous:
         where = ", ".join(sorted(k for k, v in older.items() if v >= serial))
         problems.append(f"serial ds.{serial} is not above ds.{previous} ({where}); the serial continues and never "
-                        f"starts again (next: {base}-ds.{previous + 1})")
+                        f"starts again (next: {base}+ds.{previous + 1})")
     elif serial > previous + 1:
         lines.append(f"  ~ note: ds.{serial} skips from ds.{previous} (fine, but check it is meant)")
     lines += [f"  - {p}" for p in problems]
@@ -102,7 +107,7 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("check", help="VERSION is BASE_VERSION-ds.N with N above every earlier ds serial")
+    c = sub.add_parser("check", help="VERSION is BASE_VERSION+ds.N with N above every earlier ds serial")
     c.add_argument("--repo", default=".")
     c.add_argument("--head", action="store_true", help="read the files from HEAD, not the working tree")
     c.add_argument("--remote", help="also compare the tags of this remote (git ls-remote)")
@@ -114,7 +119,7 @@ def main(argv=None):
             base = read(a.repo, "BASE_VERSION", False).strip()
             serials = [int(s) for _, s in HEADING.findall(read(a.repo, "CHANGELOG.md", False))]
             serials += list(tag_serials(a.repo).values())
-            print(f"{base}-ds.{max(serials, default=0) + 1}")
+            print(f"{base}+ds.{max(serials, default=0) + 1}")
             return 0
         state, lines = check(a.repo, a.head, a.remote)
     except Invalid as error:

@@ -33,6 +33,10 @@ default, unlike DW: it decodes the event logs, which needs Node and took about 1
 report reads only the plain-JSON cache. --loops-config FILE passes a loops config (thresholds, allow list). When the
 logs cannot be read the line is `LOOPS NOT_RUN <reason>` and the report is unchanged.
 
+4.0.0+ds.9 (H): the text report ends with `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=請使用者用系統排程
+(NOT_AVAILABLE ...)` and the JSON report has the same facts under "quota": DeepSeek publishes no quota percentage or
+reset time (see QUOTA below).
+
 Exit codes: 0 report written, 2 nothing found (NO_DATA: ...) or a root is missing, 2 also for usage errors.
 
 Examples:
@@ -48,6 +52,18 @@ import math
 import pathlib
 import re
 import sys
+
+
+# 4.0.0+ds.9 (H: R-13, N3, N17). DeepSeek gives no quota percentage, 5-hour / weekly window or reset time: the API
+# account endpoint (GET /user/balance) returns only is_available and the balance, and the DSH logs hold token counts
+# (above), not a limit. So the percent is USAGE_UNKNOWN (the base usage lines treat it as unknown: never blocks),
+# the reset is RESET_AT: UNKNOWN (base stop_gate.py wake then polls every 30 minutes), and DSH cannot wake a stopped
+# session by itself: the user schedules it with the system scheduler (DSH's schedule_create only on the user's
+# explicit request). Sources and limits: adapters/deepseek/README.md "額度、重置時間、喚醒".
+QUOTA = {"percent": None, "status": "USAGE_UNKNOWN", "reset_at": "UNKNOWN", "poll_minutes": 30,
+         "wake": "請使用者用系統排程", "availability": "NOT_AVAILABLE"}
+QUOTA_LINE = ("USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=請使用者用系統排程 (NOT_AVAILABLE: DeepSeek publishes no "
+              "quota percent or reset time)")
 
 
 def tool_file(name):
@@ -755,6 +771,7 @@ def main(argv=None):
     looped = loops_section(a)
     if looped is not None:
         report["loops"] = looped
+    report["quota"] = dict(QUOTA)  # 4.0.0+ds.9 (H): DeepSeek publishes no quota percent or reset time
     if a.out:
         out = pathlib.Path(a.out).expanduser()
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -768,6 +785,7 @@ def main(argv=None):
         print(json.dumps(report, ensure_ascii=False, indent=1))
     else:
         print(render_text(report))
+        print(QUOTA_LINE)
     return 0
 
 

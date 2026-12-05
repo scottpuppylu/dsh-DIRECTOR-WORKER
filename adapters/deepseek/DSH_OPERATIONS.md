@@ -31,9 +31,9 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 傳訊息給 worker | `send_message({agent, message})` | 只在 `docs/03` 的三種情況發。訊息會叫醒閒置的子代理並讓它跑一輪；送達不代表已讀。長內容寫檔，訊息只給路徑。 |
 | 看 worker 列表與狀態 | `list_agents()` | 只給名字、running/inactive、description；沒有「正在做什麼」的細節，細節讀它的 `RESUME_STATE.md`。inactive 可能只是做完一輪，不代表結束。 |
 | worker 回報 | worker 自己用 `send_message` 傳給總監，或做完一輪後 DSH 送完成通知 | 完成通知會帶最後結論；要它繼續就用 `send_message`。 |
-| 讀用量與上下文 | `python -I -X utf8 <D>/adapters/deepseek/dsh_usage.py --project-dir <REPO>`（<REPO>＝總監 session 啟動資料夾；單一工作線用 `--session <agent>`；加 `--json` 給程式讀）；GUI：每個回合可展開 token usage、composer 的用量統計、Settings → General → Performance & usage | 沒有 `get_usage` 工具。數字是從 session 紀錄算的，量不到記 UNKNOWN，不當成 0；帳號餘額只在 GUI 的帳號頁（模型讀不到）。 |
+| 讀用量與上下文 | `python -I -X utf8 <D>/adapters/deepseek/dsh_usage.py --project-dir <REPO>`（<REPO>＝總監 session 啟動資料夾；單一工作線用 `--session <agent>`；加 `--json` 給程式讀）；GUI：每個回合可展開 token usage、composer 的用量統計、Settings → General → Performance & usage | 沒有 `get_usage` 工具。數字是從 session 紀錄算的，量不到記 UNKNOWN，不當成 0；帳號餘額只在 GUI 的帳號頁（模型讀不到）。DeepSeek 沒有官方額度百分比和重置時間，最後一行固定 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m`（4.0.0，出處見 `README.md`）。 |
 | 調 worker 的模型/effort | 開子代理時帶 `reasoning_effort`（總監自己的由 PO 在 GUI 設定） | 不能中途改。要換 effort 就開接班子代理，交接靠 `RESUME_STATE.md`，並在 `ACTIVE_WORKSTREAMS.md` 記新 effort。 |
-| 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。 |
+| 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。4.0.0：總監不自己排；重置時間讀不到，喚醒寫「請使用者用系統排程」（`stop_gate.py wake` 給 `RESET_AT: UNKNOWN`、30 分鐘後的 `WAKE_AT`）。 |
 | PO 待決 | `ask_user_question`（一次一題到三題，選項各一句說明）＋本機帳 `DIRECTOR/PO_PENDING.md` | 沒有 Claude 的私人頁面、置頂、留言叫醒。答案記回 `PO_PENDING.md` 的 `ANSWER`；聊天只說「待決帳新增 OD-xx」。 |
 | 要 PO 看圖挑 | 先把成品截圖用 markdown 圖放在同一則訊息，再用 `ask_user_question` 問 A/B | `ask_user_question` 的選項只有文字與說明，不能放圖；`present` 檔案卡回合結束後才出現，不能當成 PO 已先看到。 |
 | 成品給 PO 看 | `present({files:[{path, description}]})`；就在聊天附圖 | 一次 1～2 個最重要的檔（上限 8）；檔案卡在回合結束後出現在右側 sidebar，可預覽圖片；`present` 只宣告成品，不會替你判斷對不對。子代理做的成品要由**總監自己**呼叫 `present` 才會被宣告。 |
@@ -41,12 +41,13 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 等 worker 做完 | 結束本回合等完成通知；或 `wait_agent`（10 秒～1 小時）等子代理傳來的訊息 | 不要一直發「做完了嗎」；沒有 notify_when_idle。 |
 | 禁止 worker 自己問 PO | 規則：worker 只能回報總監 | 已查證：`ask_user_question` 對 delegated 子代理會被拒絕（DELEGATED_CALLER），worker 想問也問不到；工單仍要寫明「有問題回報總監」。 |
 | 限制 reviewer 工具 | 子代理預設拿到完整工具集，沒有 per-child 工具限制工具 | 用指示「只准讀」＋總監事後用 `dsh_audit.py` 核對它有沒有寫檔；真的要限制只能改 DSH preset（使用者層，需要 PO 同意）。 |
-| 專案指示 | `AGENTS.md`（DSH 也載入 `CLAUDE.md`；本版統一 `AGENTS.md`）＋ `AGENTS.local.md` 疊加；使用者層 `~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md` | 子代理 session 會自動載入（已實測）。改指示後要讓相關 session 重新讀到：下一次成功讀寫到那個目錄，或重開 session。 |
-| 檔案沙箱與核准 | 每個 session 有 `read-only / workspace-write / danger-full-access`；核准政策是 session 設定 | **沒有** PreToolUse hooks，hook_guard 不移植。`docs/08` 的「會擋」改成「規則＋PO 核准＋事後 audit」；不要宣稱自動擋。 |
+| 專案指示 | `AGENTS.md`（DSH 也載入 `CLAUDE.md`；本版統一 `AGENTS.md`）＋ `AGENTS.local.md` 疊加；使用者層 `~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md` | 子代理 session 會自動載入（已實測）。改指示後要讓相關 session 重新讀到：下一次成功讀寫到那個目錄，或重開 session。4.0.0：哪個 session 讀的是哪一版 `AGENTS.md`，用 `dsh_doctor.py --rules-load --project <REPO>` 查（N11）。 |
+| 檔案沙箱與核准 | 每個 session 有 `read-only / workspace-write / danger-full-access`；核准政策是 session 設定 | **沒有** PreToolUse hooks，hook_guard 不移植。`docs/08` 的「會擋」改成「規則＋PO 核准＋事後 audit」；不要宣稱自動擋。4.0.0：危險指令和總監寫檔（DW6）事前 `dsh_guard.py --config`（勸告式），事後 `dsh_audit.py guard`（ERROR）；唯讀沙箱＋`never` 是唯一真的拒寫，但總監自己的 `DIRECTOR/` 也寫不了（見 `README.md`「權限」）。 |
 | 每個 worker 的 worktree（3.0.0-ds.8 改用基板 `worktree.py`） | `python -I -X utf8 <D>/adapters/deepseek/dsh_dispatch.py <工單> --repo <REPO> --branch <工單 NEW_BRANCH> --base <BASE_REF 的 commit>`：通過閘門後由 `tools/worktree.py open` 在 `<REPO>/../wt/<WO>` 開一個 git worktree、一條分支；`subagent` 的 `cwd` 指到它。報告的 `WORKTREE:` 行用 `tools/worktree.py status <checkout>` 或 `gate_check.py --report-skeleton` 產生 | DSH 自己沒有 per-worker worktree，這是用 git 開的。WO-DS-008 r2：sdd 組自稱「隔離 worktree」，實際是共用 checkout；所以這一行由工具依 `git worktree list` 判斷，不自己寫。資料夾已存在就拒絕（不刪任何東西）。 |
 | 共用 checkout 的範圍檢查（2.2.4-ds.4） | 工單 `WORKTREE = 共用 checkout` 時 `scope_check.py` 自動切到共用模式（也可加 `--shared`）：只算 commit 訊息寫了本工單編號的 commit，加上 SCOPE 內還沒 commit 的檔；別的工人的檔印 `OTHER`，不算越界 | commit 訊息一定要寫工單編號（例 `WO-12: …`），否則那個 commit 不算本工單的；本工單 commit 動到 SCOPE 外的檔照樣判越界。SCOPE 外還沒 commit 的檔看不到，所以交件前先 commit。 |
 | 暫存資料夾（2.2.4-ds.4） | 開工先跑 `python -I -X utf8 <D>/tools/worktree.py temp <WORK_DIR>`，照印出的那行設 `TEMP`／`TMP`／`TMPDIR`（PowerShell 每個指令前加 `$env:TEMP=…;`，或在啟動 DSH 的 shell 先設好） | DSH 每個 shell 指令是新的行程，環境變數不會留到下一個指令；在啟動 DSH 前設最省事。 |
 | 動作紀錄 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py build --session <agent> --out <D>/research/audit-<日期>.jsonl`（`--project-dir <REPO>` 抓整個工作區） | 事後從 session 紀錄重建，不是即時 hook；給 `report_vs_audit.py` 和 gate 審查用。子代理 session 記在總監 session 的啟動資料夾下，所以 `--project-dir <worker 的 worktree>` 抓不到 worker。input 經 secret_mask 後最多記 500 字，長指令尾端會截斷。 |
+| 收工（4.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（4.0.0+ds.9 起裡面也跑 guard，只查這個 session 和它的子代理） | 沒有 Stop hook：closeout 把最後回覆交給基板 `stop_gate.py`（N2／N13／N16／N17）和 `lang_check.py --po`，再用 guard 查危險指令和總監寫檔，任一 FAIL／ERROR 照 NEXT 做完再收。都是事後檢查，不是即時擋。 |
 
 ## lead 開工第一步（2.3.0-ds.5）
 
