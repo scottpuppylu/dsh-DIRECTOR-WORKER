@@ -2407,6 +2407,45 @@ def test_ki_100_dsh_iso_any_fraction(tmp):
     return "7 / 9 / 1 fraction digits read, no zone = local, garbage None; in_window and --wake-at use it"
 
 
+
+def test_ki_193_dsh_setup_check_utf8_bytes(tmp):
+    """5.0.0 KI-193: dsh_setup_check prints its notes (one holds 已關閉) as UTF-8 bytes even when the console or pipe
+    it inherits is not UTF-8 (Python's own default on a zh-TW Windows: cp950), with and without --json, so a caller
+    that reads its output as UTF-8 never sees mojibake. Root cause of the report: the tool was right; the probe that
+    showed it printed the captured text through its own cp950 stdout. The mutant runs the same tool with a stdout
+    whose reconfigure does nothing and must be caught."""
+    folder = tmp / "ki193" / "DIRECTOR"
+    folder.mkdir(parents=True)
+    director_fixture(folder)
+    tool = HERE / "dsh_setup_check.py"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env.update(PYTHONIOENCODING="cp950", PYTHONUTF8="0")
+    base = [sys.executable, "-s", "-X", "utf8=0"]
+    word = "已關閉".encode("utf-8")
+
+    def raw(cmd):
+        done = subprocess.run(cmd, cwd=str(REPO), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT)
+        require(not done.stderr.strip(), f"ki193: stderr {done.stderr[-300:]!r}")
+        return done.stdout
+
+    out = raw(base + [str(tool), str(folder)])
+    require(word in out and b"heading but STATUS is answered" in out, f"ki193: no UTF-8 已關閉 note: {out[-400:]!r}")
+    out.decode("utf-8")  # strict: the whole output is UTF-8
+    data = json.JSONDecoder().raw_decode(raw(base + [str(tool), str(folder), "--json"]).decode("utf-8"))[0]  # then the summary line
+    notes = [n for d in data["dirs"] for n in d["notes"]]
+    require(any("已關閉" in n for n in notes), f"ki193: --json lost the note: {notes}")
+    mutant = ("import io, runpy, sys\n"
+              "class Plain(io.TextIOWrapper):\n"
+              "    def reconfigure(self, **_):\n"
+              "        pass\n"
+              "sys.stdout = Plain(sys.stdout.buffer, encoding='cp950', line_buffering=True)\n"
+              "sys.argv = [sys.argv[1]] + sys.argv[2:]\n"
+              "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    out = raw(base + ["-c", mutant, str(tool), str(folder)])
+    require(word not in out, "ki193 mutant: a stdout that never becomes UTF-8 still printed UTF-8")
+    return "cp950 pipe: 已關閉 note in UTF-8 (lines and --json); mutant without reconfigure caught"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2419,7 +2458,7 @@ def main(argv=None):
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
     everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording, test_ki_086_dsh_backup_variant_ignored, test_ki_038_dsh_topup_is_decision, test_ki_062_dsh_git_sealed,
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
-                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction]
+                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

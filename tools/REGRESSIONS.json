@@ -1320,6 +1320,14 @@
       "expect": "the adapter's ISO readers (dsh_session.parse_iso_local, dsh_audit in_window, dsh_wake --wake-at) read a fraction of 1-9 digits on Python 3.9 too; no zone = local time, Z = UTC, garbage = None",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_193_dsh_setup_check_utf8_bytes",
+      "ki": "KI-193",
+      "added": "5.0.0",
+      "expect": "dsh_setup_check prints its notes (one holds 已關閉) as UTF-8 bytes on a cp950 pipe too, in lines and --json; a stdout that is never made UTF-8 is caught",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }
