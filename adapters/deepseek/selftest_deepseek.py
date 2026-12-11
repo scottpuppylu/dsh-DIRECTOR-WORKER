@@ -11,6 +11,7 @@ exit 0 only when nothing failed. Standard library only, Python 3.9 or later.
 """
 import argparse
 import contextlib
+import datetime
 import importlib.util
 import hashlib
 import io
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from xml.etree import ElementTree
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -1802,6 +1804,104 @@ def test_ki_028_dsh_chat_approval(tmp):
     return "chat-box words approve; injected, model and worker words do not; log root per project"
 
 
+KI029_USER_STEPS = ("請使用者用系統排程", "請 PO 用系統排程", "請使用者設", "請 PO 設", "ask for the system scheduler",
+                    "ask the user to schedule", "請使用者在 `WAKE_AT` 開", "工作排程器在 `WAKE_AT` 開 DSH）")
+FAKE_SCHTASKS = r'''import json, os, pathlib, sys
+args = sys.argv[1:]
+entry = {"args": args}
+if "/XML" in args:
+    entry["xml"] = pathlib.Path(args[args.index("/XML") + 1]).read_text(encoding="utf-16")
+with open(os.environ["FAKE_SCHTASKS_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+print("fake schtasks", " ".join(args))
+sys.exit(int(os.environ.get("FAKE_SCHTASKS_EXIT", "0")))
+'''
+
+
+def ki029_texts():
+    """{place: text} of every place that says what happens when the wake needs the app open or the tools are off."""
+    NL = chr(10)
+    start = (REPO / "README.md").read_text(encoding="utf-8")
+    prompt = start.split("```text", 1)[-1].split("```", 1)[0]
+    adapter = (HERE / "README.md").read_text(encoding="utf-8")
+    operations = (HERE / "DSH_OPERATIONS.md").read_text(encoding="utf-8")
+    audit = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    return {
+        "start prompt point 6": prompt.split(NL + "6. ", 1)[-1].split(NL + NL, 1)[0] if NL + "6. " in prompt else "",
+        "adapter README wake section": adapter.split("## 額度、重置時間、喚醒", 1)[-1].split(NL + "## ", 1)[0],
+        "DSH_OPERATIONS wake row": next((line for line in operations.splitlines() if line.startswith("| 叫醒")), ""),
+        "closeout N17 NEXT": audit.split('"N17":', 1)[-1].split('"N13":', 1)[0],
+    }
+
+
+def test_ki_029_wake_fallback_no_user_step(tmp):
+    """5.0.0 KI-029 (WO-410-14): when the DSH app may be closed at WAKE_AT, the Director's own tool dsh_wake.py makes a
+    one-time system task that opens DSH (so the schedule_create wake is delivered); no text asks the user to set up
+    the system scheduler. The tool (run against a stand-in scheduler, never the real one): the task XML holds WAKE_AT
+    as local time, opens dsh://open, runs only when signed in and removes itself; the record keeps it; a second arm
+    for the same time adds nothing; a past or unreadable time, a failing scheduler and an unknown name are refused;
+    disarm removes only recorded tasks."""
+    texts = ki029_texts()
+    for place, text in texts.items():
+        require(text, f"ki029: {place} not found")
+        for step in KI029_USER_STEPS:
+            require(step not in text, f"ki029: {place} still asks the user to set up the system scheduler ({step!r})")
+        require("dsh_wake.py" in text, f"ki029: {place} does not name dsh_wake.py (the tool makes the task itself)")
+    tool_path = HERE / "dsh_wake.py"
+    require(tool_path.is_file(), "ki029: adapters/deepseek/dsh_wake.py is missing")
+    folder = tmp / "ki029"
+    stub = write(folder / "fake_schtasks.py", FAKE_SCHTASKS)
+    log = folder / "schtasks.log"
+    env = {"DSH_WAKE_SCHTASKS": json.dumps([sys.executable, "-I", str(stub)]), "FAKE_SCHTASKS_LOG": str(log)}
+    director_dir = folder / "DIRECTOR"
+    wake = (datetime.datetime.now().astimezone() + datetime.timedelta(hours=2)).replace(microsecond=0)
+    utc = wake.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = expect("ki029 arm", tool_path, 0, "arm", "--wake-at", utc, "--director", director_dir, env=env,
+                 says=["DSH_WAKE: ARMED", "new=1"])
+    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    require(len(calls) == 1 and calls[0]["args"][:2] == ["/Create", "/TN"], f"ki029 arm calls: {calls}")
+    name, xml = calls[0]["args"][2], calls[0]["xml"]
+    require(name == "DW-dsh-wake-" + wake.strftime("%Y%m%d-%H%M%S"), f"ki029 task name {name}")
+    local = wake.replace(tzinfo=None).isoformat(timespec="seconds")
+    for part in (f"<StartBoundary>{local}</StartBoundary>", "<LogonType>InteractiveToken</LogonType>",
+                 "<StartWhenAvailable>true</StartWhenAvailable>", "<DeleteExpiredTaskAfter>PT1H",
+                 "<Command>explorer.exe</Command>", "<Arguments>\"dsh://open\"</Arguments>"):
+        require(part in xml, f"ki029 task XML lacks {part}: {xml[:400]}")
+    try:
+        root = ElementTree.fromstring(xml.encode("utf-16"))
+    except ElementTree.ParseError as error:
+        root = None
+        require(False, f"ki029 task XML is not well-formed: {error}")
+    require(root.tag.endswith("}Task"), f"ki029 task XML root {root.tag}")
+    record = json.loads((director_dir / "dsh_wake.json").read_text(encoding="utf-8"))
+    require([t["name"] for t in record["tasks"]] == [name], f"ki029 record {record}")
+    expect("ki029 arm again", tool_path, 0, "arm", "--wake-at", wake.isoformat(), "--director", director_dir, env=env,
+           says=["new=0"])
+    require(len(log.read_text(encoding="utf-8").splitlines()) == 1, "ki029: a second arm called the scheduler again")
+    expect("ki029 list", tool_path, 0, "list", "--director", director_dir, env=env, says=[name, "pending"])
+    past = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=5)).isoformat()
+    expect("ki029 past time", tool_path, 2, "arm", "--wake-at", past, "--director", director_dir, env=env,
+           says="not in the future")
+    expect("ki029 not a time", tool_path, 2, "arm", "--wake-at", "UNKNOWN", "--director", director_dir, env=env,
+           says="DSH_WAKE: NOT_RUN")
+    later = (wake + datetime.timedelta(minutes=30)).isoformat()
+    expect("ki029 scheduler fails", tool_path, 1, "arm", "--wake-at", later, "--director", director_dir,
+           env=dict(env, FAKE_SCHTASKS_EXIT="1"), says="nothing recorded")
+    require(len(json.loads((director_dir / "dsh_wake.json").read_text(encoding="utf-8"))["tasks"]) == 1,
+            "ki029: a failed arm was recorded")
+    expect("ki029 disarm a task it did not make", tool_path, 1, "disarm", "--task", "SomeoneElsesTask", "--director",
+           director_dir, env=env, says="not a task this tool recorded")
+    require(not any("SomeoneElsesTask" in line for line in log.read_text(encoding="utf-8").splitlines()),
+            "ki029: an unrecorded task was passed to the scheduler")
+    expect("ki029 disarm", tool_path, 0, "disarm", "--all", "--director", director_dir, env=env,
+           says=["DSH_WAKE: DISARMED", "removed=1"])
+    last = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    require(last["args"] == ["/Delete", "/TN", name, "/F"], f"ki029 disarm call {last}")
+    require(json.loads((director_dir / "dsh_wake.json").read_text(encoding="utf-8"))["tasks"] == [],
+            "ki029: the record still lists the removed task")
+    return f"{len(texts)} texts, tool arm/list/disarm against a stand-in scheduler"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -1812,7 +1912,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

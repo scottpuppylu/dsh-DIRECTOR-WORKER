@@ -91,9 +91,8 @@ TOOL = "dsh_doctor"
 # are not run on DSH, and removing them would make the tools folder differ from the base.
 ADAPTER_FILES = (
     "dsh_approve.py", "dsh_audit.py", "dsh_dispatch.py", "dsh_doctor.py", "dsh_guard.py", "dsh_session.py",
-    "dsh_setup_check.py",
-    "dsh_usage.py", "verify_dsh_run.py", "selftest_deepseek.py", "install_deepseek.py", "VERIFY_DSH_RUN.json",
-    "DSH_EFFORT_TABLE.json", "VARIANT.json", "README.md",
+    "dsh_setup_check.py", "dsh_usage.py", "dsh_wake.py", "verify_dsh_run.py", "selftest_deepseek.py",
+    "install_deepseek.py", "VERIFY_DSH_RUN.json", "DSH_EFFORT_TABLE.json", "VARIANT.json", "README.md",
 )
 REQUIRED_TOOLS = (
     "_common.py", "audit_log.py", "bootstrap_repo.py", "completion.py", "delete_guard.py", "dispatch_check.py",

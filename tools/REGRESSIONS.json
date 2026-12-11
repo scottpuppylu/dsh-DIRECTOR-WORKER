@@ -1212,6 +1212,14 @@
       "expect": "dsh_approve.py --evidence dsh: only a root session's chat-box message (rpcId) approves the brief through the base spec_gate approve --from-chat; injected, model and worker words do not",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_029_wake_fallback_no_user_step",
+      "ki": "KI-029",
+      "added": "5.0.0",
+      "expect": "no dsh text asks the user to set up the system scheduler; dsh_wake.py makes, records and removes its own one-time task that opens DSH at WAKE_AT (tested against a stand-in scheduler)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

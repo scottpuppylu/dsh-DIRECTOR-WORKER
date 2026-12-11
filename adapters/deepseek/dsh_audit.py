@@ -1334,8 +1334,10 @@ CLOSEOUT_NEXT = {
            "UNKNOWN --write [--config CFG] (and --window week); DeepSeek publishes no reset time, so it is RESET_AT: "
            "UNKNOWN and a poll every 30 minutes; then schedule the wake yourself with schedule_create (target "
            "this_session, DTSTART = WAKE_AT, RRULE COUNT=1): the start prompt's point 6 is the user's explicit "
-           "request. If DSH refuses, ask the user for one line in chat, then schedule; only without the schedule "
-           "tools ask for the system scheduler",
+           "request. If DSH refuses, ask the user for one line in chat, then schedule. If the DSH app may be closed "
+           "at WAKE_AT, run adapters/deepseek/dsh_wake.py arm --wake-at WAKE_AT yourself (a one-time system task "
+           "that opens DSH; do not ask the user to set one up); without the schedule tools write RESUME_STATE.md "
+           "and stop",
     "N13": "paste the real output in a ``` block or name a file that exists (log, evidence record), then run closeout "
            "again",
     "N2": "a request or dispatch went out: record WAKE_AT (or a timer) to check its ACK",

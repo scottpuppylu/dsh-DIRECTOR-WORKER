@@ -57,7 +57,7 @@
   - 工具政策只有一句：「Only create or modify scheduled tasks at the user's explicit request」。開始提示詞第 6 點是使用者自己貼的話，寫明要總監在 `WAKE_AT` 用 `schedule_create` 排喚醒，所以總監照做，不再另外問。
   - 做法：`stop_gate.py wake` 寫好 `WAKE_AT` 後，`schedule_create` 一次（`rrule` 兩行：`DTSTART` = `WAKE_AT`，要寫 UTC 結尾 `Z` 或 `TZID`；`RRULE:FREQ=DAILY;COUNT=1` 是只叫一次；`target: this_session`；`prompt` 寫「讀 DIRECTOR/RESUME_STATE.md 接續」），再用 `schedule_list` 確認並記進 `GUARDS.md`。
   - **未實測**：模型會不會把開始提示詞當成這條政策要的明確要求，要在真的 DSH 帳號跑過才知道（會花 DeepSeek 餘額，本版沒跑）。
-  - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 排程工具不在（`minimal` 預設）或桌面版不會開著時，才請使用者用系統排程（例如 Windows 工作排程器在 `WAKE_AT` 開 DSH）。
+  - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 桌面版到時可能沒開：總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_wake.py arm --wake-at <WAKE_AT>`，建一次性的系統排程在 `WAKE_AT` 開 DSH（`dsh://open`；只在使用者登入時跑、不存密碼、到點一小時後自己刪；只刪自己記在 `<D>/dsh_wake.json` 的），桌面版一開，`schedule_create` 排的訊息就會送到。開始提示詞第 6 點已同意，不另外問、不請使用者自己設。目前只有 Windows（`schtasks`）；**未實測**：真的系統排程沒在本機建過（測試用假的排程器），到點開 DSH 後訊息有沒有送到也沒試。③ 排程工具不在（`minimal` 預設）時，開 app 也不會自己接續：寫好 `RESUME_STATE.md` 停下，回報裡寫明「下次開對話就接續」；要自動接續得在 DSH 開排程工具（使用者層設定，照開始提示詞第 3 點先列清單問）。
   - 餘額用完不是時間到就會好：要 PO 自己儲值（付費），喚醒只是到時再試。
 
 ## 權限（DW6；查證結果）
