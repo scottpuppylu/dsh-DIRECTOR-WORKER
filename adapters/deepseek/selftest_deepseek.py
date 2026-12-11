@@ -19,6 +19,7 @@ import json
 import os
 import pathlib
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
@@ -1902,6 +1903,108 @@ def test_ki_029_wake_fallback_no_user_step(tmp):
     return f"{len(texts)} texts, tool arm/list/disarm against a stand-in scheduler"
 
 
+KI030_GUI_STEPS = ("請 PO 在 GUI", "請使用者在 GUI", "按 Stop", "封存 session", "ask the user to press Stop")
+
+
+def ki030_texts():
+    operations = (HERE / "DSH_OPERATIONS.md").read_text(encoding="utf-8")
+    adapter = (HERE / "README.md").read_text(encoding="utf-8")
+    return {
+        "DSH_OPERATIONS stop row": next((line for line in operations.splitlines() if line.startswith("| 結束工作線")), ""),
+        "adapter README stop section": adapter.split("## 停下失控的工作線", 1)[1].split("\n## ", 1)[0]
+        if "## 停下失控的工作線" in adapter else "",
+    }
+
+
+def ki030_sleeper(*words, cwd=None):
+    """A real process that lives 120 s; its command line ends with the given words."""
+    return subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)", *map(str, words)], cwd=cwd,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def test_ki_030_stop_without_gui(tmp):
+    """5.0.0 KI-030 (WO-410-14): a worker out of control is stopped by the Director's tool dsh_stop.py, never by
+    asking the user to press Stop in the GUI. Against real processes: --dry-run ends nothing; a run ends the process
+    whose command line names the worker's worktree (and, with psutil, the one working inside it), leaves a process of a
+    folder whose name only starts the same, lists the worker's open background jobs for job_kill (not settled ones,
+    not the Director's), logs STOP_WORKER, and --pause turns the pause flag on; no worktree is NOT_RUN."""
+    texts = ki030_texts()
+    for place, text in texts.items():
+        require(text, f"ki030: {place} not found")
+        for step in KI030_GUI_STEPS:
+            require(step not in text, f"ki030: {place} still sends the user to the GUI ({step!r})")
+        require("dsh_stop.py" in text, f"ki030: {place} does not name dsh_stop.py")
+    tool_path = HERE / "dsh_stop.py"
+    require(tool_path.is_file(), "ki030: adapters/deepseek/dsh_stop.py is missing")
+    folder = tmp / "ki030"
+    worktree = folder / "wt" / "WO-012"
+    (worktree / "src").mkdir(parents=True)
+    (folder / "wt" / "WO-0123").mkdir(parents=True)
+    director_dir = folder / "DIRECTOR"
+    director_dir.mkdir(parents=True)
+    worker_log = folder / "worker.jsonl"
+    header = {"createdAt": 1700000000000, "cwd": str(worktree), "id": "worker-012", "seq": 0, "time": 1700000000000,
+              "type": "session", "origin": "subagent", "delegationDepth": 1}
+    def job(seq, kind, job_id, label):
+        return {"seq": seq, "time": 1700000000000 + seq, "type": kind,
+                "data": {"jobId": job_id, "owner": "session-worker-012", "kind": "pwsh", "label": label}}
+    write(worker_log, "".join(json.dumps(e) + "\n" for e in [
+        header, job(1, "job/registered", "pwsh-open1", "npm run dev"), job(2, "job/registered", "pwsh-done1", "git status"),
+        job(3, "job/settled", "pwsh-done1", "git status")]))
+    director_log = folder / "director.jsonl"
+    write(director_log, "".join(json.dumps(e) + "\n" for e in [
+        dict(header, id="director-1", origin=None, delegationDepth=0, cwd=str(folder)),
+        job(1, "job/registered", "pwsh-director", "long build")]))
+    psutil_here = subprocess.run([sys.executable, "-I", "-c", "import psutil"], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL).returncode == 0
+    target = ki030_sleeper(worktree / "src" / "server.js")
+    in_folder = ki030_sleeper("serve", cwd=worktree) if psutil_here else None
+    decoy = ki030_sleeper(folder / "wt" / "WO-0123" / "server.js")
+    started = [p for p in (target, in_folder, decoy) if p]
+    try:
+        time.sleep(0.5)
+        common = ["WO-012", "--worktree", worktree, "--director", director_dir, "--events", worker_log, director_log]
+        expect("ki030 dry run", tool_path, 0, *common, "--dry-run",
+               says=["DSH_STOP: DRY_RUN", f"PROCESS {target.pid} ", "JOB pwsh-open1"])
+        require(target.poll() is None and decoy.poll() is None, "ki030: --dry-run ended a process")
+        require(not (director_dir / "DIRECTOR_LOG.md").exists(), "ki030: --dry-run wrote the log")
+        out = expect("ki030 stop", tool_path, 0, *common, "--pause", "--settle", "15",
+                     says=["DSH_STOP: DONE", "pause=on", 'NEXT: job_kill({job_id: "pwsh-open1"', "NEXT: send_message"],
+                     lacks=["pwsh-done1", "pwsh-director", f"PROCESS {decoy.pid} "])
+        for process in started:
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+        require(target.poll() is not None, f"ki030: the worktree's process still runs\n{tail(out)}")
+        if in_folder:
+            require(in_folder.poll() is not None, f"ki030: the process working in the worktree still runs\n{tail(out)}")
+        require(decoy.poll() is None, "ki030: the process of WO-0123 (a longer name) was ended")
+        log_text = (director_dir / "DIRECTOR_LOG.md").read_text(encoding="utf-8")
+        require("STOP_WORKER WO-012" in log_text and "jobs_open=1" in log_text and "pause=on" in log_text,
+                f"ki030 DIRECTOR_LOG: {log_text[-300:]}")
+        require((director_dir / "PAUSE").is_file(), "ki030: --pause did not turn the pause flag on")
+        require((director_dir / "stop_tree.log").is_file(), "ki030: no stop_tree.log")
+        expect("ki030 nothing left", tool_path, 0, *common, says=["DSH_STOP: DONE", "processes=0"],
+               lacks=f"PROCESS {decoy.pid} ")
+        expect("ki030 no worktree", tool_path, 2, "WO-099", "--worktree", folder / "wt" / "WO-099", "--director",
+               director_dir, says="DSH_STOP: NOT_RUN")
+        # the folder pattern itself: a longer name and a sub-folder
+        stop = load(tool_path, "ki030_stop")
+        pattern = stop.path_pattern(worktree)
+        require(re.search(pattern, f'node "{worktree}{os.sep}src{os.sep}a.js"'), "ki030 pattern misses a sub-folder")
+        require(re.search(pattern, str(worktree).replace("\\", "/").upper() + " "), "ki030 pattern: / and case")
+        require(not re.search(pattern, f"node {worktree}3{os.sep}a.js"), "ki030 pattern takes a longer name")
+        mutant = pattern.split("(?=")[0]
+        require(re.search(mutant, f"node {worktree}3{os.sep}a.js"), "ki030 mutant (no name end) not caught")
+    finally:
+        for process in started:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+    return f"{len(texts)} texts, real processes (psutil cwd {'on' if psutil_here else 'not installed'})"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -1912,7 +2015,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

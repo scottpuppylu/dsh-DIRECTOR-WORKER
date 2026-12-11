@@ -38,7 +38,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 初衷卡確認（5.0.0） | PO 在對話說確認後，總監跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_approve.py --brief <D>/BRIEF.md --evidence dsh` | 讀總監 session 紀錄，交基板 `spec_gate.py approve --from-chat` 判斷；只有對話框送出的訊息算 PO 的話（`README.md`「對話核准初衷卡」）。不請 PO 貼指令。 |
 | 要 PO 看圖挑 | 先把成品截圖用 markdown 圖放在同一則訊息，再用 `ask_user_question` 問 A/B | `ask_user_question` 的選項只有文字與說明，不能放圖；`present` 檔案卡回合結束後才出現，不能當成 PO 已先看到。 |
 | 成品給 PO 看 | `present({files:[{path, description}]})`；就在聊天附圖 | 一次 1～2 個最重要的檔（上限 8）；檔案卡在回合結束後出現在右側 sidebar，可預覽圖片；`present` 只宣告成品，不會替你判斷對不對。子代理做的成品要由**總監自己**呼叫 `present` 才會被宣告。 |
-| 結束工作線 | 沒有 interrupt／archive 工具 | 先 `send_message` 請它停在安全狀態並寫好 `RESUME_STATE.md`；完成後讓它閒置。真的失控時請 PO 在 GUI 的 subagent catalog 按 Stop，或在工作列的選單封存 session。 |
+| 結束工作線 | 沒有 interrupt／archive 工具；`job_kill` 只停背景工作 | 先 `send_message` 請它停在安全狀態並寫好 `RESUME_STATE.md`；完成後讓它閒置。真的失控時總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_stop.py <WO> --worktree <它的 worktree>`：結束在那個 worktree 跑的程式（整棵程式樹）、列出它還開著的背景工作給總監 `job_kill`、記進 `DIRECTOR_LOG.md`；還不停就加 `--pause`（暫停旗標：不再派工、`dsh_guard` 對每個指令印 BLOCK，`pause_ctl.py off` 才解）。不請 PO 按 GUI 的 Stop（`README.md`「停下失控的工作線」）。 |
 | 等 worker 做完 | 結束本回合等完成通知；或 `wait_agent`（10 秒～1 小時）等子代理傳來的訊息 | 不要一直發「做完了嗎」；沒有 notify_when_idle。 |
 | 禁止 worker 自己問 PO | 規則：worker 只能回報總監 | 已查證：`ask_user_question` 對 delegated 子代理會被拒絕（DELEGATED_CALLER），worker 想問也問不到；工單仍要寫明「有問題回報總監」。 |
 | 限制 reviewer 工具 | 子代理預設拿到完整工具集，沒有 per-child 工具限制工具 | 用指示「只准讀」＋總監事後用 `dsh_audit.py` 核對它有沒有寫檔；真的要限制只能改 DSH preset（使用者層，需要 PO 同意）。 |
@@ -119,7 +119,7 @@ PO 選做：系統提示裡約 61K 字元是卡片元件說明（`## 可用组�
 ## 已知限制（不要假裝有）
 
 - 沒有 Claude 的 Artifact 私人頁面、置頂、留言叫醒；待決與選擇改成 `ask_user_question`＋`PO_PENDING.md`。
-- 沒有 `interrupt_agent`、session 封存、讀別人的 context/用量工具；只能傳訊息、看列表、讀檔案與 session 紀錄。
+- 沒有 `interrupt_agent`、session 封存、讀別人的 context/用量工具；只能傳訊息、看列表、讀檔案與 session 紀錄。失控的工作線由總監用 `dsh_stop.py` 停它的程式與背景工作，模型本身停不了，DSH 也不會照暫停旗標攔指令；它若還繼續動，照實回報。
 - 子代理不能中途改模型或 effort；只能開接班人。
 - 子代理預設全工具，不能 per-child 只給讀取；reviewer 限制靠指示與事後核對。
 - 沒有 hooks，命令層級的自動阻擋做不到；只能靠沙箱模式、核准政策、工單範圍、事後 audit。

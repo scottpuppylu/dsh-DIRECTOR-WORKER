@@ -16,6 +16,9 @@
 | `dsh_setup_check.py` | 第 13 步檢查 `DIRECTOR/`（`PENDING_METHOD`、`PO_PENDING.md` 格式、`INDEX.md`） | DSH 沒有私人網頁，待決帳格式不同 |
 | `dsh_usage.py` | 從 DSH 的 session 快取算 token 和上下文；最後一行 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m` | 基板的 `get_usage` 是 Claude Desktop 工具 |
 | `dsh_session.py` | 讀 DSH session 資料的共用函式庫 | DSH 的紀錄格式 |
+| `dsh_approve.py` | 5.0.0：PO 在對話說確認後，從總監 session 紀錄取 PO 自己的話交基板 `spec_gate.py approve --from-chat`（KI-028） | DSH 的對話紀錄格式 |
+| `dsh_wake.py` | 5.0.0：在 `WAKE_AT` 開 DSH 的一次性系統排程，總監自己建、只刪自己建的（KI-029） | `schedule_create` 要桌面版開著才送得到 |
+| `dsh_stop.py` | 5.0.0：停下失控的工作線（它的程式、背景工作清單、暫停旗標、紀錄），不請 PO 按 GUI（KI-030） | DSH 沒有中斷子代理的工具 |
 | `dsh_doctor.py` | 環境自我檢查；4.0.0 加 `--rules-load`（N11，見下），`--record-out` 轉成基板格式 | 基板 `doctor.py` 查的是 Claude 設定 |
 | `dsh_guard.py` | 危險指令自我檢查（基板 `guard_rules.json`）；4.0.0 加基板 `runtime.danger`、`runtime.roles`（DW6），只提醒不攔 | 基板 `hook_guard.py` 是 hook |
 | `verify_dsh_run.py`、`test_verify_dsh_run.py`、`VERIFY_DSH_RUN.json`、`fixtures/` | 不信 DSH 自述，從檔案和紀錄驗一次試跑 | DSH 試跑專用 |
@@ -111,6 +114,24 @@ DSH 有實驗性的 hook 橋外掛（`@deepseek-ai/dsh-hooks-claude-code`）這�
 - 不會擋：附圖片一起送的確認、同一專案較早的總監 session 裡說的確認、空白或換行不同的原話。
 - 讀不到紀錄（沒有 Node、找不到 session）時印 `DSH_APPROVE: NOT_RUN`；這時基板的 `spec_gate.py approve --from-chat`（不帶 transcript）照樣能記，只是標成 `source=brief verified=false`。
 - 驗證狀態：本機真實 DSH 0.2.2 紀錄讀取與核准已驗；DSH 裡由總監在真的專案跑一整輪（WO-18）**未實測**，排程送來的訊息算不算使用者的話也**未實測**（本機紀錄沒有這種訊息）。
+
+## 停下失控的工作線（5.0.0，KI-030）
+
+DSH 沒有中斷或封存子代理的工具，`job_kill` 只停背景工作。失控的工作線由總監自己停，PO 不用到 GUI 操作：
+
+```text
+python -I -X utf8 <D>/adapters/deepseek/dsh_stop.py WO-012 --worktree <那條工作線的 worktree> [--pause] [--dry-run]
+```
+
+1. 結束在那個 worktree 跑的程式：命令列寫到那個資料夾（不會誤中名字更長的資料夾），或裝了 psutil 時工作資料夾在裡面的，整棵程式樹交給基板 `tools/pause_ctl.py stop` 結束、確認真的沒了、記在 `<D>/stop_tree.log`。總監自己這條指令和它上面的程式不會被結束。
+2. 讀那條工作線的 session 紀錄，列出還沒結束的背景工作，印成 `NEXT: job_kill(...)`，總監照著呼叫。
+3. 印出 `NEXT: send_message`：請它停下、寫 `RESUME_STATE.md`、等。
+4. `--pause` 再打開暫停旗標（基板 `pause_ctl.py on`）：`dsh_dispatch` 不再開新工作線、`dsh_guard` 對每個指令都印 BLOCK，直到 `pause_ctl.py off`（`dsh_guard` 是自我檢查，DSH 本身不會攔指令）。會連帶停住其他工作線，只在它不聽訊息時用。
+5. 記一行 `STOP_WORKER` 在 `<D>/DIRECTOR_LOG.md`。`--dry-run` 只列出會停什麼。
+
+最後一行 `DSH_STOP: DONE|REMAINING|DRY_RUN|NOT_RUN`；有程式停不掉時 exit 1。做不到的事照實寫：子代理的模型迴圈本身沒有工具能停，DSH 也不會照暫停旗標攔它的指令；能做的是停掉它的程式和背景工作、傳訊息、開暫停旗標。它若還繼續動，照實回報。
+
+驗證狀態：本機用假的 worktree 與真的程式驗過（只停對的程式、名字相近的不動、背景工作清單、暫停旗標）；**未實測**：在 DSH 裡對真的失控子代理跑一次。
 
 ## 版本
 

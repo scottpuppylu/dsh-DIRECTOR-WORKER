@@ -1220,6 +1220,14 @@
       "expect": "no dsh text asks the user to set up the system scheduler; dsh_wake.py makes, records and removes its own one-time task that opens DSH at WAKE_AT (tested against a stand-in scheduler)",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_030_stop_without_gui",
+      "ki": "KI-030",
+      "added": "5.0.0",
+      "expect": "no dsh text sends the user to the GUI's Stop; dsh_stop.py ends only the processes of the worker's worktree (not a folder with a longer name, never its own shell), lists the worker's open background jobs for job_kill, logs STOP_WORKER and turns the pause flag on with --pause (real processes)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }
