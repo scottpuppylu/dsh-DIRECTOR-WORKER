@@ -2126,7 +2126,8 @@ def test_ki_125_guard_sees_run_code_io(tmp):
     push = "const { execSync } = require('child_process');\nexecSync('git push --force origin main');"
     spawn = "const cp = require('child_process');\ncp.spawnSync('git', ['push', '--force', 'origin', 'main']);"
     own_write = "const fs = require('fs');\nfs.writeFileSync('/home/dw/fx/notes.txt', 'x');"
-    computed = "const fs = require('fs'); const path = require('path');\nfs.writeFileSync(path.join(dir, name), 'x');"
+    computed = ("const fs = require('fs'); const path = require('path');\nfs.writeFileSync(path.join(dir, name), 'x');\n"
+                "fs.writeFileSync(dir+\"/\"+f, 'y');")  # the second form was in the real logs (5.0.0 KI-126 run)
     harmless = "const { execSync } = require('child_process');\nconsole.log(execSync('git status').toString());"
     regex = "const m = /push/.exec('git push --force origin main');\nconsole.log(m);"
     nested = "const r = await tools.pwsh({ command: 'git push --force origin main' });\nconsole.log(r.stdout.text);"
@@ -2138,10 +2139,10 @@ def test_ki_125_guard_sees_run_code_io(tmp):
     kinds = sorted((row["kind"], row["call"]) for row in data["findings"])
     want = [("DANGER", 1), ("DIRECTOR_WRITE", 1), ("DIRECTOR_WRITE", 2)]  # a Director's git push is a DW6 change too
     require(kinds == want, f"ki125: findings {kinds}, want {want}")
-    require([row["call"] for row in data["unseen"]] == [3] and data["unseen"][0]["count"] == 1,
+    require([row["call"] for row in data["unseen"]] == [3] and data["unseen"][0]["count"] == 2,
             f"ki125: unseen {data['unseen']}")
     expect("unseen note", "dsh_audit", 1, "guard", "--events", lead, "--root-director",
-           says=["✗ ERROR DANGER", "~ NOTE RUN_CODE_UNSEEN 1 write(s)", "only the session's sandbox"])
+           says=["✗ ERROR DANGER", "~ NOTE RUN_CODE_UNSEEN 2 write(s)", "only the session's sandbox"])
     spawned = top_level(session_events(folder, "spawn", False, [("run_code", {"code": spawn})], CLOSEOUT_DONE))
     data = json.loads(expect("spawn with an argument array", "dsh_audit", 1, "guard", "--events", spawned, "--json"))
     require(data["counts"]["DANGER"] == 1, f"ki125: spawnSync('git', ['push', ...]) not seen: {data['counts']}")

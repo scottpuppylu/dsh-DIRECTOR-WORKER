@@ -1644,7 +1644,9 @@ def run_code_calls(code, cwd):
     vrun = load_local("verify_dsh_run")
     text = vrun.strip_tool_calls(code)
     targets, unseen = vrun.write_targets(text, cwd, js=True)
-    out = [("Write", {"file_path": target}) for target in targets]
+    built = [target for target in targets if re.search(r"[\"'`+]", target)]  # dir+"/"+f: built at run time (seen
+    unseen += len(built)  # in the real logs), not a path; counted as unseen, not checked under a wrong name
+    out = [("Write", {"file_path": target}) for target in targets if target not in built]
     if "child_process" in text:
         names = vrun._variables(text)
         for match in CHILD_CALL.finditer(text):
