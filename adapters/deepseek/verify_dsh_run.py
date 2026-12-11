@@ -109,8 +109,12 @@ def git(repo, *args):
 
 
 def save(out, name, text):
-    with open(out / name, "w", encoding="utf-8", newline="\n") as handle:  # Path.write_text(newline=) needs 3.10
-        handle.write(text)
+    """TEXT as UTF-8 with \\n line ends. 5.0.0 KI-123 (P2-d): a lone surrogate from a DSH log is written as its escape
+    \\udXXX (a JSON escape in the .jsonl files); the text is encoded before the file is opened (no crash, no empty
+    file)."""
+    data = text.encode("utf-8", "backslashreplace")
+    with open(out / name, "wb") as handle:
+        handle.write(data)
 
 
 def last_line(text):
@@ -973,7 +977,7 @@ def dsh_report_checks(s, out, ctx, run_dir, since, worker, sessions_root, cache_
 
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # before parse_args (--help prints)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", help="the run's verify config (JSON; adapters/deepseek/VERIFY_DSH_RUN.json)")
     ap.add_argument("--project-dir", help="the folder DSH ran in (sessions are picked by it; writes must stay inside)")

@@ -190,10 +190,35 @@ def encodable(value):
         except UnicodeEncodeError:
             return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
     if isinstance(value, dict):
-        return {encodable(key): encodable(item) for key, item in value.items()}
+        # 5.0.0 KI-123 (P2-c): keys that differ only in a lone surrogate (or from a key that already holds U+FFFD)
+        # all stay: a changed key that is taken gets one more U+FFFD; no value is lost
+        out = {key: encodable(item) for key, item in value.items() if not replaced(key)}
+        for key, item in value.items():
+            if replaced(key):
+                new = encodable(key)
+                while new in out:
+                    new += "�"
+                out[new] = encodable(item)
+        return out
     if isinstance(value, (list, tuple)):
         return [encodable(item) for item in value]
     return value
+
+
+def replaced(value):
+    """5.0.0 KI-123 (P2-c): whether encodable(value) changes any text (a key or a string holds a lone surrogate). Such a
+    line is marked text_replaced: true, so a reader knows its hashes are of the U+FFFD text, not of the log's bytes."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+            return False
+        except UnicodeEncodeError:
+            return True
+    if isinstance(value, dict):
+        return any(replaced(key) or replaced(item) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(replaced(item) for item in value)
+    return False
 
 
 def parse_arguments(value):
@@ -227,7 +252,9 @@ def start_time(candidates, end_ms):
 
 
 def make_entry(session_id, agent_id, tool, tool_use_id, kind, raw_input, status, output, duration_ms, event_ms, tool_raw):
-    """One audit line (before seq/prev/hash are chained on). Every text is made encodable first (encodable)."""
+    """One audit line (before seq/prev/hash are chained on). Every text is made encodable first (encodable); a line
+    where that changed any text is marked text_replaced: true (5.0.0 KI-123, P2-c)."""
+    changed = replaced([session_id, agent_id, tool, tool_use_id, tool_raw, raw_input, output])
     session_id, agent_id, tool, tool_use_id, tool_raw = encodable([session_id, agent_id, tool, tool_use_id, tool_raw])
     raw_input, output = encodable(raw_input), encodable(output)
     entry = {
@@ -246,6 +273,8 @@ def make_entry(session_id, agent_id, tool, tool_use_id, kind, raw_input, status,
     entry["result"] = audit.output_record(status, output)
     if duration_ms is not None:
         entry["duration_ms"] = duration_ms
+    if changed:
+        entry["text_replaced"] = True
     return entry
 
 
@@ -1708,16 +1737,31 @@ def cmd_verify(args):
         argv += ["--repo", args.repo]
     if args.cite:
         argv += ["--cite", args.cite]
+    # 3.0.0-ds.8: a line that holds a lone surrogate cannot be hashed (neither build nor the base hook writes one, so it
+    # was changed after it was written). 5.0.0 KI-123 (P2-b): only the hash of that line is refused, so the base check
+    # reports it with its seq where it is in --from..--to and says nothing of it outside (before, the whole run was cut
+    # off: OK first, then a BROKEN with no seq; any other encoding error was taken for this one too).
+    digest, not_utf8 = audit.digest, []
+
+    def checked_digest(entry):
+        try:
+            return digest(entry)
+        except UnicodeEncodeError:
+            not_utf8.append(entry.get("seq"))
+            return "not-utf-8"
+
     saved = sys.argv
     sys.argv = argv
+    audit.digest = checked_digest
     try:
-        return audit.main()
-    except UnicodeEncodeError:  # 3.0.0-ds.8: a line holds a lone surrogate; neither build nor the base hook writes one
-        print("BROKEN a line holds text that is not valid UTF-8 (a lone surrogate); dsh_audit.py build never writes "
-              "one, so the line was changed after it was written")
-        return 1
+        code = audit.main()
     finally:
         sys.argv = saved
+        audit.digest = digest
+    for seq in dict.fromkeys(not_utf8):
+        print(f"  ~ seq={seq}: the line holds text that is not valid UTF-8 (a lone surrogate); dsh_audit.py build never "
+              "writes one, so the line was changed after it was written")
+    return code
 
 
 def main(argv=None):

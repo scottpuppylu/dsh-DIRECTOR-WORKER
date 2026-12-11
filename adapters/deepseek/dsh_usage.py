@@ -708,12 +708,21 @@ def write_no_data(args, reason, warnings):
     data = {"tool": "dsh_usage", "status": "NO_DATA", "reason": reason, "hints": getattr(args, "hints", []),
             "filters": {"project_dir": args.project_dir, "since": args.since, "until": args.until,
                         "session": args.session}, "warnings": warnings[:50], "sessions": []}
-    out.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    out.write_bytes(json_bytes(data))
     print(f"WROTE {out} (NO_DATA)", file=sys.stderr)
 
 
+def json_bytes(data):
+    """5.0.0 KI-123 (P2-d): DATA as UTF-8 JSON bytes. A DSH log can hold a lone surrogate (a cut emoji); it is written
+    as its JSON escape \\udXXX (the file stays valid JSON and reads back the same) instead of a crash that left an
+    empty file (the text is now encoded before the file is opened)."""
+    return (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8", "backslashreplace")
+
+
 def main(argv=None):
-    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
+    # before parse_args: --help prints during parsing. 5.0.0 KI-123 (P2-d): a lone surrogate from a DSH log prints
+    # as its escape (valid inside --json), not a traceback
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sessions-root", help="DSH sessions root (default %%USERPROFILE%%\\.dsh\\sessions)")
     ap.add_argument("--cache-root", help="DSH projection cache root (default <DSH_HOME>/storages/session_projcache/sessions)")
@@ -778,7 +787,7 @@ def main(argv=None):
     if a.out:
         out = pathlib.Path(a.out).expanduser()
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        out.write_bytes(json_bytes(report))
         print(f"WROTE {out}", file=sys.stderr)
     if a.effort_check:
         for line in effort_lines(effort_order_text, effort_order_id, report["sessions"])[0]:

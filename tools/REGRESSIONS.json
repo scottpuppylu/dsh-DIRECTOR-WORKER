@@ -1228,6 +1228,14 @@
       "expect": "no dsh text sends the user to the GUI's Stop; dsh_stop.py ends only the processes of the worker's worktree (not a folder with a longer name, never its own shell), lists the worker's open background jobs for job_kill, logs STOP_WORKER and turns the pause flag on with --pause (real processes)",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_123_dsh_p2_followups",
+      "ki": "KI-123",
+      "added": "5.0.0",
+      "expect": "re-review P2-b..e: dsh_audit verify --from/--to reports a lone surrogate line by its seq only when it is in range (no OK then BROKEN); keys that differ only in a lone surrogate keep their values and a changed line is marked text_replaced; dsh_usage --out/--json and verify_dsh_run save keep a lone surrogate as a JSON escape (no traceback, no empty file); the dsh_session note and the user guide link only files that exist in the adapter folder",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

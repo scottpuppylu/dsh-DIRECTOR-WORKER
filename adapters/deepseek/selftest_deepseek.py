@@ -2005,6 +2005,76 @@ def test_ki_030_stop_without_gui(tmp):
     return f"{len(texts)} texts, real processes (psutil cwd {'on' if psutil_here else 'not installed'})"
 
 
+def test_ki_123_dsh_p2_followups(tmp):
+    """5.0.0 KI-123 (WO-410-52; re-review of 3.0.0 P2-b..e). b: verify --from/--to with a lone surrogate in a line
+    outside the range is OK with a note and no BROKEN, inside the range BROKEN names the seq, and no catch-all
+    UnicodeEncodeError is left in cmd_verify. c: two keys that differ only in a lone surrogate both keep their value
+    and the line is marked text_replaced (a clean line is not). d: dsh_usage --out / --json and verify_dsh_run's save
+    write a lone surrogate as a JSON escape that reads back the same, never a traceback or an empty file. e: the
+    dsh_session note names only files that exist, and every relative link of the user guide resolves inside the
+    adapter folder (the same in the repo and when installed)."""
+    module = load(HERE / "dsh_audit.py", "ki123_dsh_audit")
+    events, _ = module.dsh.parse_jsonl((HERE / "fixtures" / "lone_surrogate.jsonl").read_text(encoding="utf-8"))
+    items = module.session_entries(events, "session-fx-lone_surrogate", "lead", [])
+    source = {"by": "dsh_audit.py", "version": module.BUILD_VERSION, "sessions": [], "lines": len(items),
+              "warnings": 0, "skipped": 0}
+    lines, _ = module.chain_lines([item["entry"] for item in items], source, now="2026-12-12T03:10:00.000+08:00")
+    seqs = [json.loads(line)["seq"] for line in lines]
+    last = json.loads(lines[-1])
+    last["input"] = "echo \ud83e"
+    log = write(tmp / "ki123_tail.jsonl", "".join(lines[:-1]) + json.dumps(last, sort_keys=True) + "\n")
+    out = expect("ki123 b: range before the bad line", "dsh_audit", 0, "verify", "--log", log, "--from", seqs[0],
+                 "--to", seqs[-2], says=["AUDIT_VERIFY", " OK", f"seq={seqs[-1]}: the line holds text that is not"],
+                 lacks=["BROKEN", "Traceback"])
+    out = expect("ki123 b: range with the bad line", "dsh_audit", 1, "verify", "--log", log, "--from", seqs[-1],
+                 "--to", seqs[-1], says=[f"BROKEN seq={seqs[-1]}:", f"seq={seqs[-1]}: the line holds text"],
+                 lacks=["Traceback"])
+    require(not re.search(r"AUDIT_VERIFY .* OK\b", out), f"ki123 b: OK printed for a broken range: {tail(out)}")
+    expect("ki123 b: whole log", "dsh_audit", 1, "verify", "--log", log, says=f"BROKEN seq={seqs[-1]}:",
+           lacks="Traceback")
+    verify_source = (HERE / "dsh_audit.py").read_text(encoding="utf-8").split("def cmd_verify", 1)[1].split("\ndef ", 1)[0]
+    require("\n    except UnicodeEncodeError" not in verify_source,  # only the hash of one line may catch it
+            "ki123 b: cmd_verify still wraps the whole check in except UnicodeEncodeError")
+    both = module.encodable({"k\ud83e": 1, "k\ufffd": 2, "plain": 3})
+    require(sorted(both.values()) == [1, 2, 3] and "plain" in both and both["k\ufffd"] == 2,
+            f"ki123 c: a value was lost or moved: {both!r}")
+    marked = module.make_entry("s", "lead", "pwsh", "t1", "tool", {"command": "echo \ud83e"}, "ok", "x", None, 1796000000000, None)
+    clean = module.make_entry("s", "lead", "pwsh", "t2", "tool", {"command": "echo ok"}, "ok", "x", None, 1796000000000, None)
+    require(marked.get("text_replaced") is True, f"ki123 c: a changed line is not marked: {marked}")
+    require("text_replaced" not in clean, f"ki123 c: a clean line is marked: {clean}")
+    usage = load(HERE / "dsh_usage.py", "ki123_dsh_usage")
+    data = {"reason": "cut \ud83e emoji", "whole": "\U0001f916", "zh": "中文"}
+    require(json.loads(usage.json_bytes(data).decode("utf-8")) == data, "ki123 d: json_bytes does not read back")
+    target = tmp / "ki123_usage.json"
+    usage.write_no_data(argparse.Namespace(out=str(target), hints=[], project_dir=[], since=None, until=None,
+                                           session=["x\ud83e"]), "cut \ud83e", [])
+    require(target.stat().st_size > 0 and json.loads(target.read_text(encoding="utf-8"))["reason"] == "cut \ud83e",
+            "ki123 d: dsh_usage --out on NO_DATA did not keep the lone surrogate")
+    usage_source = (HERE / "dsh_usage.py").read_text(encoding="utf-8")
+    require("write_text(json.dumps" not in usage_source, "ki123 d: dsh_usage still writes JSON that may not encode")
+    require('reconfigure(encoding="utf-8", errors="backslashreplace")' in usage_source,
+            "ki123 d: dsh_usage stdout still fails on a lone surrogate (--json)")
+    printed = subprocess.run(PY + ["-c", "import sys; sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace');"
+                                   "import json; print(json.dumps({'a': 'x' + chr(0xd83e)}, ensure_ascii=False))"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    require(printed.returncode == 0 and json.loads(printed.stdout.decode("utf-8")) == {"a": "x\ud83e"},
+            f"ki123 d: the stdout setting does not give readable JSON: {printed.stdout[-200:]!r}")
+    runner = load(HERE / "verify_dsh_run.py", "ki123_verify_dsh_run")
+    runner.save(tmp, "ki123_calls.jsonl", json.dumps({"input": "cut \ud83e"}, ensure_ascii=False) + "\n")
+    require(json.loads((tmp / "ki123_calls.jsonl").read_text(encoding="utf-8")) == {"input": "cut \ud83e"},
+            "ki123 d: verify_dsh_run save did not keep the lone surrogate")
+    note = (HERE / "dsh_session.py").read_text(encoding="utf-8").split('"""', 2)[1]
+    for name in re.findall(r"\b((?:docs|adapters|tools)/[\w./-]+\.(?:md|py|json))", note):
+        require((REPO / name).is_file(), f"ki123 e: dsh_session's note names {name}, which does not exist")
+    guide = (HERE / "DSH_USER_GUIDE.md").read_text(encoding="utf-8")
+    links = [link for link in re.findall(r"\]\(([^)#\s]+)", guide) if "://" not in link]
+    for link in links:
+        require(not link.startswith(".."), f"ki123 e: the guide links {link}, outside the adapter folder (wrong when "
+                "installed)")
+        require((HERE / link).is_file(), f"ki123 e: the guide links {link}, which is not there")
+    return f"verify range / seq, {len(both)} keys kept, JSON escapes read back, {len(links)} guide links"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2015,7 +2085,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

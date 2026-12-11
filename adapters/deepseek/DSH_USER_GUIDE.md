@@ -654,5 +654,5 @@ Standard 和 Strict 還有安全閘門：鎖定測試、計畫閘門、1 輪停�
 | 排程喚醒 | 背景計時器／排程任務 | `schedule_create`（只有你明確要求才建；開始提示詞第 6 點已替你要求喚醒，總監自己排） |
 | 上下文 | 壓縮門檻 250000、98% 停工線 | 自動壓縮；視窗 1,048,576 tokens |
 
-搬不過來的部分與理由，見 [README.md](../../README.md) 的「拿掉（NOT_PORTED）」表。
+搬不過來的部分與理由，見本資料夾 [README.md](README.md) 的「拿掉（NOT_PORTED）」表（在 repo 和裝好的 `DIRECTOR/adapters/deepseek/` 都對）。
 
