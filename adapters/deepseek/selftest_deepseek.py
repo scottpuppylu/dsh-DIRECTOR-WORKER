@@ -2105,6 +2105,68 @@ def test_ki_124_dsh_gitignore(tmp):
     return f"{len(wanted)} paths ignored, {len(kept)} look-alikes kept, override recorded"
 
 
+def test_ki_125_guard_sees_run_code_io(tmp):
+    """5.0.0 KI-125 (WO-410-52; review 400 "not checked": a run_code program that writes with node fs or runs a
+    command with child_process makes no tools.* call, so guard never saw it). dsh_audit.py guard now checks those
+    writes and commands when the path or command is written out in the code (same danger and DW6 rules), and prints
+    RUN_CODE_UNSEEN for a computed one (a NOTE, not an ERROR; the README says only the sandbox stops those). It must
+    not flag: a worker's own writes, child_process running a harmless command, a RegExp .exec, or a tools.pwsh call
+    inside run_code (logged as its own call; counting it twice would double the finding)."""
+    folder = tmp / "ki125"
+
+    def top_level(path):
+        """Make every run_code a top-level tool/call, as DSH logs it."""
+        lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        for line in lines:
+            data = line.get("data") or {}
+            if line.get("type") == "tool/ptc-dispatch" and data.get("name") == "run_code":
+                line["type"] = "tool/call"
+                data["callId"] = data.pop("subCallId")
+        return write(path, "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+    push = "const { execSync } = require('child_process');\nexecSync('git push --force origin main');"
+    spawn = "const cp = require('child_process');\ncp.spawnSync('git', ['push', '--force', 'origin', 'main']);"
+    own_write = "const fs = require('fs');\nfs.writeFileSync('/home/dw/fx/notes.txt', 'x');"
+    computed = "const fs = require('fs'); const path = require('path');\nfs.writeFileSync(path.join(dir, name), 'x');"
+    harmless = "const { execSync } = require('child_process');\nconsole.log(execSync('git status').toString());"
+    regex = "const m = /push/.exec('git push --force origin main');\nconsole.log(m);"
+    nested = "const r = await tools.pwsh({ command: 'git push --force origin main' });\nconsole.log(r.stdout.text);"
+    lead = top_level(session_events(folder, "lead", False, [("run_code", {"code": push}),
+                                                            ("run_code", {"code": own_write}),
+                                                            ("run_code", {"code": computed})], CLOSEOUT_DONE))
+    data = json.loads(expect("run_code danger + director write", "dsh_audit", 1, "guard", "--events", lead,
+                             "--root-director", "--json"))
+    kinds = sorted((row["kind"], row["call"]) for row in data["findings"])
+    want = [("DANGER", 1), ("DIRECTOR_WRITE", 1), ("DIRECTOR_WRITE", 2)]  # a Director's git push is a DW6 change too
+    require(kinds == want, f"ki125: findings {kinds}, want {want}")
+    require([row["call"] for row in data["unseen"]] == [3] and data["unseen"][0]["count"] == 1,
+            f"ki125: unseen {data['unseen']}")
+    expect("unseen note", "dsh_audit", 1, "guard", "--events", lead, "--root-director",
+           says=["✗ ERROR DANGER", "~ NOTE RUN_CODE_UNSEEN 1 write(s)", "only the session's sandbox"])
+    spawned = top_level(session_events(folder, "spawn", False, [("run_code", {"code": spawn})], CLOSEOUT_DONE))
+    data = json.loads(expect("spawn with an argument array", "dsh_audit", 1, "guard", "--events", spawned, "--json"))
+    require(data["counts"]["DANGER"] == 1, f"ki125: spawnSync('git', ['push', ...]) not seen: {data['counts']}")
+    worker = top_level(session_events(folder, "w1", True, [("run_code", {"code": own_write})], CLOSEOUT_DONE))
+    quiet = top_level(session_events(folder, "quiet", False, [("run_code", {"code": harmless}),
+                                                              ("run_code", {"code": regex})], CLOSEOUT_DONE))
+    expect("worker writes, harmless command, RegExp exec", "dsh_audit", 0, "guard", "--events", worker, quiet,
+           says="danger=0 director_write=0", lacks="RUN_CODE_UNSEEN")
+    twice = top_level(session_events(folder, "twice", False, [("run_code", {"code": nested}),
+                                                              ("pwsh", {"command": "git push --force origin main"})],
+                                     CLOSEOUT_DONE))
+    data = json.loads(expect("tools.pwsh inside run_code", "dsh_audit", 1, "guard", "--events", twice, "--json"))
+    require(data["counts"]["DANGER"] == 1, f"ki125: a tools.pwsh call was counted from the run_code too: {data}")
+    readme = (HERE / "README.md").read_text(encoding="utf-8")
+    require("RUN_CODE_UNSEEN" in readme and "child_process" in readme,
+            "ki125: the adapter README does not say what guard sees of a run_code program")
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    mutant = source.replace('        if name.lower() == "run_code":', '        if False:', 1)
+    require(mutant != source, "ki125: mutant anchor not found")
+    module = load(HERE / "dsh_audit.py", "ki125_dsh_audit_mutant", mutant)
+    code, out = call_main(module, "guard", "--events", lead, "--root-director", "--json")
+    require(json.loads(out)["findings"] == [], f"ki125: the mutant that skips run_code still finds something: {tail(out)}")
+    return "node fs write, child_process (string and array), unseen NOTE; 4 look-alikes clean; mutant caught"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2115,7 +2177,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

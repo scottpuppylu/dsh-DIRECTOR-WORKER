@@ -1541,7 +1541,8 @@ def closeout_guard(args, po, target):
     counts = result["counts"]
     scope = f" scope={target['session_id']}+{len(sources) - 1}" if sources is not None else ""
     note = f"sessions={result['sessions']}{scope} calls={result['calls']} danger={counts['DANGER']} " \
-           f"director_write={counts['DIRECTOR_WRITE']}"
+           f"director_write={counts['DIRECTOR_WRITE']}" + \
+           (f" run_code_unseen={sum(row['count'] for row in result['unseen'])}" if result["unseen"] else "")
     return ("ERROR" if result["findings"] else "OK"), result["findings"], note
 
 
@@ -1628,11 +1629,43 @@ def cmd_closeout(args):
 GUARD_VERSION = 1
 GUARD_TOOLS = {"pwsh": "PowerShell", "powershell": "PowerShell", "bash": "Bash", "sh": "Bash", "zsh": "Bash",
                "write": "Write", "edit": "Edit"}  # DSH's shell and file-write tools as the base hook names them
+# 5.0.0 KI-125 (review 400, not checked before): a run_code program can write with node fs or run a command with
+# child_process itself; that is no tools.* call, so DSH logs no ptc-dispatch for it. Its literal targets and commands
+# are checked like a write / shell call; a computed one cannot be read from the log and is counted as unseen.
+CHILD_CALL = re.compile(r"(?<![\w$])(?:execSync|execFileSync|execFile|exec|spawnSync|spawn)\s*\(\s*"
+                        r"(`[^`]*`|'[^']*'|\"[^\"]*\"|[A-Za-z_$][\w$]*)(?:\s*,\s*\[([^\]]*)\])?")
+JS_STRING = re.compile(r"`([^`]*)`|'([^']*)'|\"([^\"]*)\"")
 
 
-def guard_calls(events, session_id, cwd):
+def run_code_calls(code, cwd):
+    """([(tool name, tool_input)], unseen) of what a run_code program does by itself (KI-125): one Write per node fs
+    write whose path is in the code, one Bash per child_process call whose command is in the code (an argument array
+    of plain strings is joined to it). unseen: those whose path or command is computed (not in the log)."""
+    vrun = load_local("verify_dsh_run")
+    text = vrun.strip_tool_calls(code)
+    targets, unseen = vrun.write_targets(text, cwd, js=True)
+    out = [("Write", {"file_path": target}) for target in targets]
+    if "child_process" in text:
+        names = vrun._variables(text)
+        for match in CHILD_CALL.finditer(text):
+            first = match.group(1)
+            if first[:1] not in "`'\"":
+                first = names.get(first)
+                if first is None:
+                    unseen += 1
+                    continue
+            else:
+                first = vrun._fill(first[1:-1], names)
+            rest = ["".join(found) for found in JS_STRING.findall(match.group(2) or "")]
+            out.append(("Bash", {"command": " ".join([first] + rest)}))
+    return out, unseen
+
+
+def guard_calls(events, session_id, cwd, unseen=None):
     """[(call number, tool_use_id, time, hook input)] of the shell and file-write calls of one session: the nested
-    run_code calls (ptc-dispatch) and the top-level calls, as base hook_guard.py --hook pre-tool reads them."""
+    run_code calls (ptc-dispatch) and the top-level calls, as base hook_guard.py --hook pre-tool reads them, plus
+    what a run_code program does by itself (run_code_calls). unseen: a list that gets (call number, count) for each
+    run_code with writes or commands that cannot be read from the log."""
     calls, number = [], 0
     for event in events:
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -1641,14 +1674,25 @@ def guard_calls(events, session_id, cwd):
             continue
         number += 1
         name = data.get("name") if isinstance(data.get("name"), str) else ""
+        call_id = data.get("subCallId") if kind == "tool/ptc-dispatch" else data.get("callId")
+        if name.lower() == "run_code":
+            arguments = encodable(parse_arguments(data.get("arguments")))
+            code = arguments.get("code") if isinstance(arguments, dict) else None
+            if isinstance(code, str):
+                own, hidden = run_code_calls(code, cwd)
+                for tool, tool_input in own:
+                    calls.append((number, call_id, dsh.iso_from_ms(event.get("time")),
+                                  {"session_id": session_id, "cwd": cwd, "tool_name": tool, "tool_input": tool_input}))
+                if hidden and unseen is not None:
+                    unseen.append((number, call_id, hidden))
+            continue
         tool = GUARD_TOOLS.get(name.lower())
         if not tool:
             continue
         arguments = encodable(parse_arguments(data.get("arguments")))
         call = {"session_id": session_id, "cwd": cwd, "tool_name": tool,
                 "tool_input": arguments if isinstance(arguments, dict) else {"command": text_of(arguments)}}
-        calls.append((number, data.get("subCallId") if kind == "tool/ptc-dispatch" else data.get("callId"),
-                      dsh.iso_from_ms(event.get("time")), call))
+        calls.append((number, call_id, dsh.iso_from_ms(event.get("time")), call))
     return calls
 
 
@@ -1665,12 +1709,16 @@ def guard(args, sources=None):
     named = set(roles.get("director_sessions") or []) | set(args.director or [])
     write_tools = list(roles.get("write_tools") or []) + ["Write", "Edit"]
     home = hook.rule_path(str(pathlib.Path.home()), None)
-    warnings, skipped, findings, total, sessions = [], [], [], 0, 0
+    warnings, skipped, findings, total, sessions, unseen = [], [], [], 0, 0, []
     for header_id, agent_id, events in (sources if sources is not None else event_sources(args, warnings, skipped)):
         _, cwd, _, worker, _ = header_info(events, header_id)
         director = header_id in named or agent_id in named or (args.root_director and not worker)
         sessions += 1
-        for number, call_id, ts, call in guard_calls(events, header_id, cwd):
+        hidden = []
+        calls = guard_calls(events, header_id, cwd, hidden)
+        unseen += [{"session_id": header_id, "agent_id": agent_id, "call": number, "tool_use_id": call_id,
+                    "count": count} for number, call_id, count in hidden]
+        for number, call_id, ts, call in calls:
             total += 1
             lines, written, call_cwd, gits = hook.call_facts(call, write_tools)
             where = {"session_id": header_id, "agent_id": agent_id, "call": number, "tool_use_id": call_id,
@@ -1685,9 +1733,21 @@ def guard(args, sources=None):
                 findings.append({**where, "kind": "DANGER", "rule": hit["id"], "what": hit["what"]})
     counts = {kind: sum(1 for row in findings if row["kind"] == kind) for kind in ("DANGER", "DIRECTOR_WRITE")}
     return {"tool": TOOL, "command": "guard", "version": GUARD_VERSION, "sessions": sessions, "calls": total,
-            "counts": counts, "findings": findings, "rule_problems": problems,
+            "counts": counts, "findings": findings, "rule_problems": problems, "unseen": unseen,
             "directors": sorted(named) + (["<every root session>"] if args.root_director else []),
             "warnings": warnings, "skipped": skipped}
+
+
+def unseen_lines(unseen):
+    """KI-125: a NOTE per run_code whose own writes / commands cannot be read from the log (not an ERROR: nothing in
+    the log says what they did; AR-041: only the session's sandbox stops them)."""
+    out = [f"~ NOTE RUN_CODE_UNSEEN {row['count']} write(s) or command(s) with a computed path or command, not checked "
+           f"session={row['session_id']} call={row['call']} id={row['tool_use_id']}" for row in unseen[:8]]
+    if unseen:
+        out.append("  ~ a run_code program that writes with node fs or runs child_process itself is checked only where "
+                   "the path or command is written out in its code; only the session's sandbox (read-only / "
+                   "workspace-write) stops the rest")
+    return out
 
 
 def cmd_guard(args):
@@ -1708,6 +1768,8 @@ def cmd_guard(args):
               f"call={row['call']} tool={row['tool']} id={row['tool_use_id']} at={row['at']}")
     for problem in result["rule_problems"]:
         print(f"~ WARN DANGER_RULES_INVALID {problem}; this rule is not checked")
+    for line in unseen_lines(result["unseen"]):
+        print(line)
     if not result["directors"]:
         print("~ NOTE no session is marked director (runtime.roles.director_sessions, --director, --root-director): "
               "DW6 writes are not checked")
