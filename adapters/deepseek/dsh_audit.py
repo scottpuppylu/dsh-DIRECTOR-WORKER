@@ -1350,6 +1350,81 @@ def cmd_reads(args):
     return 0
 
 
+# ---------------------------------------------------------------- wakes (5.0.0 KI-126: schedule_create seen in the log)
+
+SCHEDULE_TOOLS = ("schedule_create", "schedule_edit", "schedule_list", "schedule_view", "schedule_delete")
+
+
+def _rrule_text(arguments):
+    """The rrule of one schedule call's arguments as one string ("" when there is none)."""
+    if not isinstance(arguments, dict):
+        return ""
+    value = arguments.get("rrule")
+    if isinstance(value, list):
+        value = "\n".join(str(part) for part in value)
+    return value if isinstance(value, str) else ""
+
+
+def wakes(args):
+    """5.0.0 KI-126: the schedule tool calls of the selected sessions (who, when, result, and for schedule_create
+    whether the rrule has a DTSTART and fires once, and which target). The log shows that a wake was scheduled; it
+    does not show that DSH delivered it at WAKE_AT, so delivery stays NOT_VERIFIED here."""
+    warnings, skipped = [], []
+    selected = event_sources(args, warnings, skipped, by_calls=True)
+    since, until = call_window(args)
+    rows, sessions, seen = [], 0, set()
+    for header_id, agent_id, events in selected:
+        sessions += 1
+        worker = header_info(events, header_id)[3]
+        arguments = raw_arguments(events)
+        for item in session_entries(events, header_id, agent_id, warnings):
+            entry = item["entry"]
+            if entry["tool"] not in SCHEDULE_TOOLS or not in_window(entry["ts"], since, until):
+                continue
+            same = (entry["tool"], entry["tool_use_id"], entry["ts"])  # a forked session repeats its seed's calls
+            if same in seen:
+                continue
+            seen.add(same)
+            given = arguments.get(entry["tool_use_id"])
+            rrule = _rrule_text(given)
+            target = given.get("target") if isinstance(given, dict) and isinstance(given.get("target"), str) else ""
+            rows.append({"session_id": header_id, "agent_id": agent_id, "subagent": worker, "ts": entry["ts"],
+                         "tool": entry["tool"], "status": entry["result"]["status"], "target": target,
+                         "dtstart": "DTSTART" in rrule.upper(), "once": "COUNT=1" in rrule.upper().replace(" ", "")})
+    created = [row for row in rows if row["tool"] == "schedule_create"]
+    return {"tool": TOOL, "command": "wakes", "sessions": sessions, "calls": rows,
+            "schedule_create": len(created), "created_ok": sum(row["status"] != "error" for row in created),
+            "delivery": "NOT_VERIFIED", "warnings": warnings, "skipped": skipped}
+
+
+def cmd_wakes(args):
+    try:
+        result = wakes(args)
+    except (dsh.DshError, dsh.NodeMissing) as error:
+        print(f"NOT_RUN {error}")
+        return 2
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=1))
+        return 0
+    for row in result["calls"]:
+        extra = ""
+        if row["tool"] == "schedule_create":
+            extra = (f" target={row['target'] or '-'} dtstart={'yes' if row['dtstart'] else 'no'}"
+                     f" once={'yes' if row['once'] else 'no'}")
+        print(f"WAKES {row['ts']} {row['tool']} {row['status']} session={row['session_id']} agent={row['agent_id']}"
+              f"{' (subagent: DSH refuses it there)' if row['subagent'] else ''}{extra}")
+    if result["schedule_create"]:
+        tail = (f"created_ok={result['created_ok']}; whether DSH delivered it at WAKE_AT is not in the log "
+                "(NOT_VERIFIED: look for the session going on after WAKE_AT)")
+    else:
+        tail = "no wake was scheduled in these logs, so the schedule_create wake is still 未實測 (NOT_VERIFIED)"
+    print(f"DSH_WAKES sessions={result['sessions']} schedule_calls={len(result['calls'])} "
+          f"schedule_create={result['schedule_create']}: {tail}")
+    for warning in result["warnings"][:8]:
+        print(f"  ~ {warning}")
+    return 0
+
+
 # ---------------------------------------------------------------- closeout (4.0.0+ds.9: N2, N13, N16, N17, P-LANG)
 
 CLOSEOUT_VERSION = 1
@@ -1956,6 +2031,20 @@ def main(argv=None):
     guard_parser.add_argument("--root-director", action="store_true",
                               help="every root (non-subagent) session is the Director")
     guard_parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    wakes_parser = sub.add_parser("wakes", help="5.0.0 (KI-126): the schedule tool calls in the logs (did the Director "
+                                  "schedule its wake with schedule_create; delivery at WAKE_AT is not in the log)")
+    wakes_parser.add_argument("--log-root", "--sessions-root", dest="log_root",
+                              help="DSH sessions root (default %%USERPROFILE%%\\.dsh\\sessions)")
+    wakes_parser.add_argument("--cache-root", help="DSH projection cache root, for agent names")
+    wakes_parser.add_argument("--project-dir", action="append", default=[],
+                              help="only sessions whose cwd is this folder or below (repeatable)")
+    wakes_parser.add_argument("--since", help="local date YYYY-MM-DD, inclusive (each call's own time)")
+    wakes_parser.add_argument("--until", help="local date YYYY-MM-DD, inclusive (each call's own time)")
+    wakes_parser.add_argument("--session", action="append", default=[],
+                              help="only this session id / id prefix / agent name (repeatable)")
+    wakes_parser.add_argument("--events", nargs="+", metavar="FILE",
+                              help="plain JSONL event files (fixtures), one session each, not the logs")
+    wakes_parser.add_argument("--json", action="store_true", help="print the result as JSON")
     verify_parser = sub.add_parser("verify", help="delegate to audit_log.py verify (hash chain, anchors)")
     verify_parser.add_argument("--log", required=True, help="audit JSONL file to verify")
     verify_parser.add_argument("--from", dest="from_seq", type=int)
@@ -1988,6 +2077,8 @@ def main(argv=None):
             print("NOT_RUN --top must be 1 or more")
             return 2
         return cmd_reads(a)
+    if a.command == "wakes":
+        return cmd_wakes(a)
     if a.command == "closeout":
         if a.session_id and not a.message_file:
             print("NOT_RUN --session-id goes with --message-file (a session's reply is keyed on its own id)")

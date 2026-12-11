@@ -1252,6 +1252,14 @@
       "expect": "dsh_audit guard checks a run_code program's own node fs writes and child_process commands (string or argument array) with the same danger and DW6 rules when the path or command is in the code, prints RUN_CODE_UNSEEN (a NOTE) for computed ones, and does not flag a worker's writes, a harmless command, a RegExp .exec or a tools.pwsh call already logged on its own; the README says only the sandbox stops computed ones",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_126_dsh_wakes_and_unverified_wording",
+      "ki": "KI-126",
+      "added": "5.0.0",
+      "expect": "dsh_audit wakes lists every schedule_* call in the DSH logs (tool, status, target, DTSTART, COUNT=1, subagent where DSH refuses it), counts created_ok and always says delivery NOT_VERIFIED; with none it says the wake is still 未實測; the README keeps the schedule_create wake 未實測 and hands the real check to the PO",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

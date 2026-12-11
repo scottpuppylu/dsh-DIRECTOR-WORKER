@@ -11,7 +11,7 @@
 | 檔案 | 做什麼 | 為什麼基板沒有 |
 |---|---|---|
 | `dsh_dispatch.py` | 開 worker 前跑。4.0.0 閘門：pause 旗標、派工提示詞第一行 `LANG:`、`round_check --across` 第 4 輪要有根因研究、用量到停止線不開重工作；再跑 spec_gate、`gate_check --hash`、`worktree.py open`。全過才印 `DSH_DISPATCH: GO` | 基板靠 PreToolUse hook 擋；DSH 沒有 hook |
-| `dsh_audit.py` | 從 DSH session 紀錄事後重建動作紀錄（`build`／`verify`）、打轉（`loops`）、讀檔量（`reads`）；4.0.0 加 `closeout`（收工判斷）和 `guard`（危險指令、總監寫檔）；`closeout` 也跑 `guard`，有 ERROR 就 FAIL | 基板靠 hook 即時做 |
+| `dsh_audit.py` | 從 DSH session 紀錄事後重建動作紀錄（`build`／`verify`）、打轉（`loops`）、讀檔量（`reads`）；4.0.0 加 `closeout`（收工判斷）和 `guard`（危險指令、總監寫檔）；`closeout` 也跑 `guard`，有 ERROR 就 FAIL；5.0.0 加 `wakes`（紀錄裡的 `schedule_*` 呼叫：有沒有排喚醒、排得對不對，KI-126） | 基板靠 hook 即時做 |
 | `agents_section.py` | 從基板 `templates/AGENTS.md` 產生 `AGENTS_PROJECT_SECTION.md`（N10） | 基板範本就是那份 |
 | `dsh_setup_check.py` | 第 13 步檢查 `DIRECTOR/`（`PENDING_METHOD`、`PO_PENDING.md` 格式、`INDEX.md`） | DSH 沒有私人網頁，待決帳格式不同 |
 | `dsh_usage.py` | 從 DSH 的 session 快取算 token 和上下文；最後一行 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m` | 基板的 `get_usage` 是 Claude Desktop 工具 |
@@ -60,6 +60,7 @@
   - 工具政策只有一句：「Only create or modify scheduled tasks at the user's explicit request」。開始提示詞第 6 點是使用者自己貼的話，寫明要總監在 `WAKE_AT` 用 `schedule_create` 排喚醒，所以總監照做，不再另外問。
   - 做法：`stop_gate.py wake` 寫好 `WAKE_AT` 後，`schedule_create` 一次（`rrule` 兩行：`DTSTART` = `WAKE_AT`，要寫 UTC 結尾 `Z` 或 `TZID`；`RRULE:FREQ=DAILY;COUNT=1` 是只叫一次；`target: this_session`；`prompt` 寫「讀 DIRECTOR/RESUME_STATE.md 接續」），再用 `schedule_list` 確認並記進 `GUARDS.md`。
   - **未實測**：模型會不會把開始提示詞當成這條政策要的明確要求，要在真的 DSH 帳號跑過才知道（會花 DeepSeek 餘額，本版沒跑）。
+  - 5.0.0 查本機的真實紀錄（KI-126）：這台電腦 132 個 DSH session（2026-10-23～12-02）一次 `schedule_*` 呼叫都沒有，所以還是**未實測**，要 PO 在真的 DSH 帳號跑一輪才驗得到（交 PO 最後驗）。跑過後總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py wakes`：列出每次 `schedule_*` 呼叫，`schedule_create` 另列 `target`、有沒有 `DTSTART`、是不是只叫一次（`COUNT=1`）、DSH 有沒有拒絕；最後一行 `DSH_WAKES ... schedule_create=0` 就是還沒排過。到點有沒有真的送到，紀錄裡看不出來（`NOT_VERIFIED`），要看那個 session 在 `WAKE_AT` 之後有沒有接著跑。
   - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 桌面版到時可能沒開：總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_wake.py arm --wake-at <WAKE_AT>`，建一次性的系統排程在 `WAKE_AT` 開 DSH（`dsh://open`；只在使用者登入時跑、不存密碼、到點一小時後自己刪；只刪自己記在 `<D>/dsh_wake.json` 的），桌面版一開，`schedule_create` 排的訊息就會送到。開始提示詞第 6 點已同意，不另外問、不請使用者自己設。目前只有 Windows（`schtasks`）；**未實測**：真的系統排程沒在本機建過（測試用假的排程器），到點開 DSH 後訊息有沒有送到也沒試。③ 排程工具不在（`minimal` 預設）時，開 app 也不會自己接續：寫好 `RESUME_STATE.md` 停下，回報裡寫明「下次開對話就接續」；要自動接續得在 DSH 開排程工具（使用者層設定，照開始提示詞第 3 點先列清單問）。
   - 餘額用完不是時間到就會好：要 PO 自己儲值（付費），喚醒只是到時再試。
 

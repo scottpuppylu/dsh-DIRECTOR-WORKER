@@ -2168,6 +2168,57 @@ def test_ki_125_guard_sees_run_code_io(tmp):
     return "node fs write, child_process (string and array), unseen NOTE; 4 look-alikes clean; mutant caught"
 
 
+
+def test_ki_126_dsh_wakes_and_unverified_wording(tmp):
+    """5.0.0 KI-126 (WO-410-52): the real DSH run and the schedule_create wake were never verified. The real logs of
+    the build PC hold no schedule_* call at all (5.0.0 check, 132 sessions), so the wording stays 未實測 and the PO
+    does the last check on a real DSH account. dsh_audit.py wakes makes that check one command for the Director: it
+    lists each schedule_* call (subagent calls marked, since DSH refuses them there), and for schedule_create the
+    target, DTSTART and COUNT=1; "schedule_create=0" says no wake was scheduled; delivery at WAKE_AT is NOT_VERIFIED
+    (it is not in the log). The adapter README keeps 未實測 on the three unverified claims until a real run is shown."""
+    folder = tmp / "ki126"
+    rrule = "DTSTART:20261212T073000Z\nRRULE:FREQ=DAILY;COUNT=1"
+    lead = session_events(folder, "lead", False, [
+        ("schedule_create", {"title": "wake", "prompt": "讀 DIRECTOR/RESUME_STATE.md 接續", "rrule": rrule,
+                             "target": "this_session"}),
+        ("schedule_list", {})], CLOSEOUT_DONE)
+    worker = session_events(folder, "w1", True, [("schedule_create", {"title": "wake", "prompt": "x",
+                                                                      "rrule": "RRULE:FREQ=DAILY",
+                                                                      "target": "this_session"})], CLOSEOUT_DONE,
+                            start=1700000100000)  # same call id and time as the lead's would read as a forked copy
+    lines = [json.loads(line) for line in worker.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
+        if line.get("type") == "tool/ptc-dispatch":
+            line["data"]["isError"] = True
+    write(worker, "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+    plain = session_events(folder, "plain", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE)
+    out = expect("a scheduled wake", "dsh_audit", 0, "wakes", "--events", lead, worker,
+                 says=["schedule_create ok session=session-fx-lead", "target=this_session dtstart=yes once=yes",
+                       "schedule_list ok", "(subagent: DSH refuses it there)", "dtstart=no once=no",
+                       "DSH_WAKES sessions=2 schedule_calls=3 schedule_create=2", "NOT_VERIFIED"],
+                 lacks="未實測")
+    require("schedule_create error session=session-fx-w1" in out, f"ki126: the refused call is not shown: {tail(out)}")
+    expect("no wake scheduled", "dsh_audit", 0, "wakes", "--events", plain,
+           says=["DSH_WAKES sessions=1 schedule_calls=0 schedule_create=0", "未實測"], lacks="WAKES 20")
+    data = json.loads(expect("json", "dsh_audit", 0, "wakes", "--events", lead, worker, "--json"))
+    require(data["schedule_create"] == 2 and data["created_ok"] == 1 and data["delivery"] == "NOT_VERIFIED",
+            f"ki126: json {data}")
+    readme = (HERE / "README.md").read_text(encoding="utf-8")
+    wake = readme[readme.index("- **排程喚醒："):readme.index("## 權限")]
+    require(wake.count("未實測") >= 3, "ki126: the wake section lost a 未實測 (schedule_create accepted, the real "
+                                       "system task, the 5.0.0 log check)")
+    require("dsh_audit.py wakes" in wake and "交 PO 最後驗" in wake,
+            "ki126: the wake section does not say how the PO's real run is checked")
+    require("一整輪（WO-18）**未實測**" in readme, "ki126: the full DSH round is no longer marked 未實測")
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    mutant = source.replace('SCHEDULE_TOOLS = ("schedule_create",', 'SCHEDULE_TOOLS = ("schedule_createX",', 1)
+    require(mutant != source, "ki126: mutant anchor not found")
+    module = load(HERE / "dsh_audit.py", "ki126_dsh_audit_mutant", mutant)
+    code, out = call_main(module, "wakes", "--events", lead, "--json")
+    require(code == 0 and json.loads(out)["schedule_create"] == 0, f"ki126: mutant gave {tail(out)}")
+    return "schedule_create listed (target, DTSTART, COUNT=1, subagent, refused); none = 未實測; README wording; mutant caught"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2178,7 +2229,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
