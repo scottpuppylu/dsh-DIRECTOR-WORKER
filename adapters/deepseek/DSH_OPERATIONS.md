@@ -44,7 +44,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 限制 reviewer 工具 | 子代理預設拿到完整工具集，沒有 per-child 工具限制工具 | 用指示「只准讀」＋總監事後用 `dsh_audit.py` 核對它有沒有寫檔；真的要限制只能改 DSH preset（使用者層，需要 PO 同意）。 |
 | 專案指示 | `AGENTS.md`（DSH 也載入 `CLAUDE.md`；本版統一 `AGENTS.md`）＋ `AGENTS.local.md` 疊加；使用者層 `~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md` | 子代理 session 會自動載入（已實測）。改指示後要讓相關 session 重新讀到：下一次成功讀寫到那個目錄，或重開 session。4.0.0：哪個 session 讀的是哪一版 `AGENTS.md`，用 `dsh_doctor.py --rules-load --project <REPO>` 查（N11）。 |
 | 檔案沙箱與核准 | 每個 session 有 `read-only / workspace-write / danger-full-access`；核准政策是 session 設定 | **沒有** PreToolUse hooks，hook_guard 不移植。`docs/08` 的「會擋」改成「規則＋PO 核准＋事後 audit」；不要宣稱自動擋。4.0.0：危險指令和總監寫檔（DW6）事前 `dsh_guard.py --config`（勸告式），事後 `dsh_audit.py guard`（ERROR）；唯讀沙箱＋`never` 是唯一真的拒寫，但總監自己的 `DIRECTOR/` 也寫不了（見 `README.md`「權限」）。 |
-| 每個 worker 的 worktree（3.0.0-ds.8 改用基板 `worktree.py`） | `python -I -X utf8 <D>/adapters/deepseek/dsh_dispatch.py <工單> --repo <REPO> --branch <工單 NEW_BRANCH> --base <BASE_REF 的 commit>`：通過閘門後由 `tools/worktree.py open` 在 `<REPO>/../wt/<WO>` 開一個 git worktree、一條分支；`subagent` 的 `cwd` 指到它。報告的 `WORKTREE:` 行用 `tools/worktree.py status <checkout>` 或 `gate_check.py --report-skeleton` 產生 | DSH 自己沒有 per-worker worktree，這是用 git 開的。WO-DS-008 r2：sdd 組自稱「隔離 worktree」，實際是共用 checkout；所以這一行由工具依 `git worktree list` 判斷，不自己寫。資料夾已存在就拒絕（不刪任何東西）。 |
+| 每個 worker 的 worktree（3.0.0-ds.8 改用基板 `worktree.py`） | `python -I -X utf8 <D>/adapters/deepseek/dsh_dispatch.py <工單> --repo <REPO> --branch <工單 NEW_BRANCH> --base <BASE_REF 的 commit>`：通過閘門後由 `tools/worktree.py open` 在 `<REPO>/../<專案名>-wt/<WO>` 開一個 git worktree（5.0.0 起的預設，基板 KI-094；舊的 `<REPO>/../wt` 裡已經有這個 repo 的 worktree 時，照樣用它）、一條分支；`subagent` 的 `cwd` 指到它。報告的 `WORKTREE:` 行用 `tools/worktree.py status <checkout>` 或 `gate_check.py --report-skeleton` 產生 | DSH 自己沒有 per-worker worktree，這是用 git 開的。WO-DS-008 r2：sdd 組自稱「隔離 worktree」，實際是共用 checkout；所以這一行由工具依 `git worktree list` 判斷，不自己寫。資料夾已存在就拒絕（不刪任何東西）。 |
 | 共用 checkout 的範圍檢查（2.2.4-ds.4） | 工單 `WORKTREE = 共用 checkout` 時 `scope_check.py` 自動切到共用模式（也可加 `--shared`）：只算 commit 訊息寫了本工單編號的 commit，加上 SCOPE 內還沒 commit 的檔；別的工人的檔印 `OTHER`，不算越界 | commit 訊息一定要寫工單編號（例 `WO-12: …`），否則那個 commit 不算本工單的；本工單 commit 動到 SCOPE 外的檔照樣判越界。SCOPE 外還沒 commit 的檔看不到，所以交件前先 commit。 |
 | 暫存資料夾（2.2.4-ds.4） | 開工先跑 `python -I -X utf8 <D>/tools/worktree.py temp <WORK_DIR>`，照印出的那行設 `TEMP`／`TMP`／`TMPDIR`（PowerShell 每個指令前加 `$env:TEMP=…;`，或在啟動 DSH 的 shell 先設好） | DSH 每個 shell 指令是新的行程，環境變數不會留到下一個指令；在啟動 DSH 前設最省事。 |
 | 動作紀錄 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py build --session <agent> --out <D>/research/audit-<日期>.jsonl`（`--project-dir <REPO>` 抓整個工作區） | 事後從 session 紀錄重建，不是即時 hook；給 `report_vs_audit.py` 和 gate 審查用。子代理 session 記在總監 session 的啟動資料夾下，所以 `--project-dir <worker 的 worktree>` 抓不到 worker。input 經 secret_mask 後最多記 500 字，長指令尾端會截斷。 |
@@ -54,7 +54,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 
 每次開新 session（含壓縮後接續），lead 第一個動作是 `python -I -X utf8 <D>/tools/worktree.py cwd <REPO>`（基板 3.0.0；`<REPO>` 照 `DIRECTOR/INDEX.md` 寫的專案）。比的是 realpath，Windows 不分大小寫；不同資料夾或子資料夾都印 BLOCKED、exit 1：停下，不寫任何檔，回報 PO 從哪裡重開。11-14 23:42 的 lead 在錯的資料夾做了整輪，寫進去的檔都要搬。
 
-建置時 BOOTSTRAP 第 7 步（壓縮門檻）在 DSH 不做，但其中的 exclude 這一步要做：`python -I -X utf8 <D>/tools/bootstrap_repo.py --repo <REPO> --add .memsearch/`，把基板預設的兩項（含 `DIRECTOR/`）和 DSH 的記憶索引 `.memsearch/` 寫進 git 的 exclude 檔；本機路徑放在 `AGENTS.local.md` 時再加 `--add AGENTS.local.md`（第 4 步的 `CLAUDE.local.md` 在 DSH 是它）。要印 `BOOTSTRAP_REPO: DONE`。ds.7 的同名工具預設就排除 `.memsearch/`；3.0.0 改用基板工具，要自己加 `--add`。
+建置時 BOOTSTRAP 第 7 步（壓縮門檻）在 DSH 不做，但其中的 exclude 這一步要做：`python -I -X utf8 <D>/tools/bootstrap_repo.py --repo <REPO> --add .memsearch/`，把基板預設的兩項（含 `/DIRECTOR/`，5.0.0 起只排除專案根目錄那一個；舊的 `DIRECTOR/` 行照樣算數）和 DSH 的記憶索引 `.memsearch/` 寫進 git 的 exclude 檔；`DIRECTOR/` 已經存在又沒有自己的 `.gitignore` 時，工具會寫一個內容為 `*` 的（基板 KI-095）；本機路徑放在 `AGENTS.local.md` 時再加 `--add AGENTS.local.md`（第 4 步的 `CLAUDE.local.md` 在 DSH 是它）。要印 `BOOTSTRAP_REPO: DONE`。ds.7 的同名工具預設就排除 `.memsearch/`；3.0.0 改用基板工具，要自己加 `--add`。
 
 ## 開 worker 的流程
 
@@ -71,7 +71,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 - **確認指示有載入**：在專案 `AGENTS.md` 寫總監段落後，開一個小探測子代理（cwd 指到專案），請它回報有沒有看到段落；看得到才算生效。
 - **量用量**：`dsh_usage.py --since <建置日>` 看專案相關 session 的 tokens 與上下文壓力；GUI 對照看目前 session。
 - **核對動作**：worker 交件後 `dsh_audit.py build`，再把 `RAN:` 的聲明用 `report_vs_audit.py` 對一次。
-- **待決問題**：一次最多三題，每題給選項和建議；PO 在 GUI 回答，總監把原文寫進 `PO_PENDING.md` 再處理。
+- **待決問題**：PO 在 GUI 回答（`ask_user_question`），總監把原文寫進 `PO_PENDING.md` 再處理。問幾題、怎麼寫由總監判斷（5.0.0 共通規則 5：不規定總監怎麼想；附上建議通常讓 PO 比較好決定）。
 - **排程喚醒**：只有 PO 明確要求才建（開始提示詞第 6 點就是喚醒的事先要求）；建完用 `schedule_list` 記進 `GUARDS.md`。
 
 ## DSH 實機注意（2026-11-14 試跑踩到的；2.2.5-ds.5 從 docs/13 搬來）

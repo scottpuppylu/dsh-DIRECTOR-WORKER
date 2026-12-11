@@ -35,6 +35,12 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: selftest_deepseek
         run: python -I -X utf8 adapters/deepseek/selftest_deepseek.py
+      # 5.0.0 (KI-040 / KI-038, all variants): the base release scan for sentences that hand the user a manual step,
+      # on the base pack (its default paths) and on this adapter's own docs.
+      - name: manual_step_scan
+        run: |
+          python -I -X utf8 tools/manual_step_scan.py
+          python -I -X utf8 tools/manual_step_scan.py adapters/deepseek README.md
       - name: base release named in BASE_VERSION
         shell: bash
         run: git clone --quiet --depth 1 --branch "v$(tr -d '\r\n' < BASE_VERSION)" https://github.com/scottpuppylu/DIRECTOR-WORK.git "$RUNNER_TEMP/dw-base"

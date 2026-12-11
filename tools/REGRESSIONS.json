@@ -1260,6 +1260,58 @@
       "expect": "dsh_audit wakes lists every schedule_* call in the DSH logs (tool, status, target, DTSTART, COUNT=1, subagent where DSH refuses it), counts created_ok and always says delivery NOT_VERIFIED; with none it says the wake is still 未實測; the README keeps the schedule_create wake 未實測 and hands the real check to the PO",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_086_dsh_backup_variant_ignored",
+      "ki": "KI-086",
+      "added": "5.0.0",
+      "expect": "an install_deepseek reinstall backup (adapters/deepseek.bak-*/VARIANT.json saying strict) and a broken adapters/deepseek.bak/VARIANT.json are not read by the installed safety_gate --show: the strength stays light with no disagree / cannot be read; a live second adapter that disagrees still fails",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_038_dsh_topup_is_decision",
+      "ki": "KI-038",
+      "added": "5.0.0",
+      "expect": "the adapter README words a DeepSeek top-up as the PO's decision (one question under 要你決定的事, no how-to) and the base manual_step_scan finds no manual step in the adapter docs while still catching one",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_062_dsh_git_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "selftest_deepseek drops the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM / COUNT list and points GIT_CONFIG_GLOBAL at os.devnull, so a host ~/.gitconfig alias is not read (the control run without the selftest reads it)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_sync_500_dsh_ci_and_worktree_docs",
+      "ki": [
+        "KI-040",
+        "KI-065",
+        "KI-094"
+      ],
+      "added": "5.0.0",
+      "expect": "the adapter workflow runs manual_step_scan on the base pack and the adapter docs and every job has timeout-minutes; DSH_OPERATIONS and dsh_dispatch --help name <repo name>-wt, not <REPO>/../wt",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_sync_500_dsh_setup_check_todo",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "dsh_setup_check prints the base setup_check's TODO_MISSING note when RESUME_STATE.md has no TODO section (PASS, also --strict) and none when it has one",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_sync_500_dsh_bootstrap_fast_path",
+      "ki": "KI-095",
+      "added": "5.0.0",
+      "expect": "the DSH build step (base bootstrap_repo --add .memsearch/) writes /DIRECTOR/ and .memsearch/ into git's exclude file and a DIRECTOR/.gitignore of *; DSH_OPERATIONS says so",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

@@ -288,7 +288,7 @@ def main(argv=None):
     ap.add_argument("--repo", help="make the worker's worktree of this checkout (worktree.py open)")
     ap.add_argument("--branch", help="the worker branch (default wt/<wo>; use the order's NEW_BRANCH)")
     ap.add_argument("--base", default="HEAD", help="the start commit (the order's BASE_REF)")
-    ap.add_argument("--root", help="the folder that holds the worktrees (default <REPO>/../wt)")
+    ap.add_argument("--root", help="the folder that holds the worktrees (default <REPO>/../<repo name>-wt, base worktree.py 5.0.0 KI-094; an old <REPO>/../wt that holds a worktree of this repo stays the default)")
     ap.add_argument("--timeout", type=float, default=120.0, help="seconds per step (default 120)")
     ap.add_argument("--tools-dir", help="the base tools folder (default: tools/ two folders above this file)")
     a = ap.parse_args(argv)

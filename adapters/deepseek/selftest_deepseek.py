@@ -33,6 +33,23 @@ BASE_TOOLS = REPO / "tools"
 PY = [sys.executable, "-I", "-X", "utf8"]
 TIMEOUT = 240
 TESTS = []
+# 5.0.0 (KI-062, C1C ruling 1; the same seal as the base selftest's seal_git_env): the host's git command-line config
+# (GIT_CONFIG_COUNT / KEY_n / VALUE_n / PARAMETERS) and its GLOBAL / SYSTEM / NOSYSTEM are dropped, and GIT_CONFIG_GLOBAL
+# points at the empty os.devnull, so an alias, hook path, autocrlf or init setting in the machine's ~/.gitconfig changes
+# no test repo of this selftest (a CI runner has none either). Repository-level config is untouched.
+GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
+
+
+def seal_git_env(env):
+    """Drop the host's git config variables from env (a dict or os.environ) and put this selftest's own in."""
+    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
+        del env[key]
+    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+                "GIT_CONFIG_GLOBAL": os.devnull})
+    return env
+
+
+seal_git_env(os.environ)
 SHA = "a" * 64
 
 ORDER = """# WO-001
@@ -2219,6 +2236,150 @@ def test_ki_126_dsh_wakes_and_unverified_wording(tmp):
     return "schedule_create listed (target, DTSTART, COUNT=1, subagent, refused); none = 未實測; README wording; mutant caught"
 
 
+
+def test_ki_086_dsh_backup_variant_ignored(tmp):
+    """5.0.0 KI-086 (base fix synced, dsh side): install_deepseek.py --execute moves the old adapter to
+    adapters/deepseek.bak-<version>-<time>/, VARIANT.json included. The installed DIRECTOR/tools/safety_gate.py must not
+    read that backup: an older copy that says another strength, or one that cannot be read, would make the gates fail
+    ("they disagree" / "cannot be read") on a project that only upgraded. The live adapter's light still counts, and a
+    real second adapter that disagrees is still a problem (the check itself is kept)."""
+    d = tmp / "proj" / "DIRECTOR"
+    d.mkdir(parents=True)
+    expect("base tools", "install", 0, "install", "--to", d / "tools", "--execute")
+    expect("install", "install_deepseek", 0, "install", "--to", d, "--execute", says="INSTALL_DEEPSEEK: DONE")
+    target = d / "adapters" / "deepseek" / "dsh_dispatch.py"
+    target.write_text(target.read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8")
+    expect("reinstall", "install_deepseek", 0, "install", "--to", d, "--execute", says=["BACKUP: ", "INSTALL_DEEPSEEK: DONE"])
+    backups = sorted((d / "adapters").glob("deepseek.bak-*"))
+    require(len(backups) == 1 and (backups[0] / "VARIANT.json").is_file(),
+            f"ki086: no backup with a VARIANT.json: {[p.name for p in (d / 'adapters').iterdir()]}")
+    (backups[0] / "VARIANT.json").write_text('{"default_strength": "strict"}\n', encoding="utf-8")
+    broken = d / "adapters" / "deepseek.bak"
+    broken.mkdir()
+    (broken / "VARIANT.json").write_text("{not json", encoding="utf-8")
+    gate = d / "tools" / "safety_gate.py"
+    expect("backups beside the adapter", gate, 0, "--show", cwd=tmp,
+           says=["SAFETY strength=light", "adapters/deepseek/VARIANT.json"], lacks=["disagree", "cannot be read"])
+    other = d / "adapters" / "other"
+    other.mkdir()
+    (other / "VARIANT.json").write_text('{"default_strength": "strict"}\n', encoding="utf-8")
+    expect("a real second adapter that disagrees", gate, 1, "--show", cwd=tmp, says="disagree")
+    return "a strict and a broken VARIANT.json in reinstall backups are not read; a live second adapter still is"
+
+
+def test_ki_038_dsh_topup_is_decision(tmp):
+    """5.0.0 KI-038 (dsh: ZERO_MANUAL_INVENTORY S3): DeepSeek's prepaid balance running out needs money, which only the
+    PO can pay, so it stays the PO's; but it is a decision, not a step: the adapter README says whether to top up is
+    the PO's decision and the Director writes one question under 要你決定的事, with no how-to. The base
+    manual_step_scan.py finds no manual step in the adapter's own docs (the variant's copy of the base release scan)."""
+    readme = (HERE / "README.md").read_text(encoding="utf-8")
+    require("要 PO 自己儲值" not in readme, "ki038: the adapter README still hands the top-up to the PO as a step")
+    require("儲不儲值、儲多少是 PO 的決定" in readme and "要不要儲值？" in readme and "要你決定的事" in readme,
+            "ki038: the adapter README does not word the top-up as the PO's decision")
+    expect("manual steps in the adapter docs", REPO / "tools" / "manual_step_scan.py", 0, HERE, REPO / "README.md")
+    step = write(tmp / "ki038_step.md", "## 要你做的事\n\n- 請 PO 自己跑 `dsh_wake.py arm`。\n")
+    expect("the scan still finds a step", REPO / "tools" / "manual_step_scan.py", 1, step, says="MANUAL_STEP")
+    return "top-up is a decision in the README; manual_step_scan clean on the adapter, still catches a step"
+
+
+
+def test_ki_062_dsh_git_sealed(tmp):
+    """5.0.0 KI-062 (C1C sync item 8 and ruling 1, dsh side): this selftest's own gits do not see the host's git
+    config: the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM and its GIT_CONFIG_COUNT list are gone once the selftest is
+    loaded, and GIT_CONFIG_GLOBAL is the empty os.devnull, so an alias in the machine's ~/.gitconfig is not read. The
+    control run (same host, no selftest loaded) reads the alias, so the fixture really reaches git."""
+    need_git()
+    host_cfg = write(tmp / "host.gitconfig", "[alias]\n\thostonly = status\n")
+    env = {k: v for k, v in os.environ.items() if not GIT_SEAL_RE.fullmatch(k)}
+    env.update({"GIT_CONFIG_GLOBAL": str(host_cfg), "GIT_CONFIG_SYSTEM": str(tmp / "system.gitconfig"),
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "alias.hostlist",
+                "GIT_CONFIG_VALUE_0": "log"})
+    probe = ("import importlib.util, os, subprocess, sys\n"
+             "if sys.argv[1] != '-':\n"
+             "    spec = importlib.util.spec_from_file_location('st062', sys.argv[1])\n"
+             "    spec.loader.exec_module(importlib.util.module_from_spec(spec))\n"
+             "import re\n"
+             "seal = re.compile(r'GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\\d+|VALUE_\\d+|GLOBAL|SYSTEM|NOSYSTEM)', re.I)\n"
+             "print('KEYS', sorted(k for k in os.environ if seal.fullmatch(k)))\n"
+             "print('GLOBAL_IS_DEVNULL', os.environ.get('GIT_CONFIG_GLOBAL') == os.devnull)\n"
+             "for key in ('alias.hostonly', 'alias.hostlist'):\n"
+             "    done = subprocess.run(['git', 'config', '--get', key], capture_output=True, text=True)\n"
+             "    print('ALIAS', key, repr(done.stdout.strip()))\n")
+    outs = {}
+    for name, target in (("sealed", HERE / "selftest_deepseek.py"), ("control", "-")):
+        done = subprocess.run(PY + ["-c", probe, str(target)], cwd=tmp, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=TIMEOUT)
+        outs[name] = done.stdout.decode("utf-8", "replace")
+        require(done.returncode == 0, f"ki062 {name} probe: exit {done.returncode}: {tail(outs[name])}")
+    require("ALIAS alias.hostonly 'status'" in outs["control"] and "ALIAS alias.hostlist 'log'" in outs["control"],
+            f"ki062: the control run does not read the host config, so the test proves nothing: {tail(outs['control'])}")
+    sealed = outs["sealed"]
+    require("KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']" in sealed
+            and "GLOBAL_IS_DEVNULL True" in sealed, f"ki062: the host's git variables are not sealed: {tail(sealed)}")
+    require("ALIAS alias.hostonly ''" in sealed and "ALIAS alias.hostlist ''" in sealed,
+            f"ki062: the selftest's git still reads the host's ~/.gitconfig or -c list: {tail(sealed)}")
+    return "host GLOBAL / SYSTEM / NOSYSTEM / -c list dropped, GLOBAL = os.devnull; the control run reads the host alias"
+
+
+def test_sync_500_dsh_ci_and_worktree_docs(tmp):
+    """5.0.0 batch-2 sync items, dsh side. (1) The adapter workflow runs the base manual_step_scan (C1A: manual_step_scan
+    CI) on the base pack and on the adapter's docs, and every job of it has a timeout (C1C: Windows timeout; the base
+    selftest.yml, gitleaks job included, is the base's byte for byte). (2) The adapter's docs and dsh_dispatch --help no
+    longer hard-code <REPO>/../wt (C1B: the base worktree.py default is <REPO>/../<repo name>-wt since KI-094)."""
+    flow = (REPO / ".github" / "workflows" / "deepseek-adapter.yml").read_text(encoding="utf-8")
+    require("tools/manual_step_scan.py adapters/deepseek README.md" in flow and "name: manual_step_scan" in flow,
+            "sync: the adapter workflow does not run manual_step_scan on the adapter docs")
+    jobs = re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\n", flow.split("\njobs:\n", 1)[1])
+    require(jobs and flow.count("timeout-minutes:") >= len(jobs), f"sync: a job without timeout-minutes: {jobs}")
+    base_flow = (REPO / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    require("gitleaks:" in base_flow, "sync: the base selftest.yml has no gitleaks job")
+    ops = (HERE / "DSH_OPERATIONS.md").read_text(encoding="utf-8")
+    require("`<REPO>/../wt/<WO>`" not in ops and "<專案名>-wt/<WO>" in ops,
+            "sync: DSH_OPERATIONS still names <REPO>/../wt/<WO> as the worktree folder")
+    code, out = run("dsh_dispatch", "--help")
+    require(code == 0 and "<repo name>-wt" in out and "(default <REPO>/../wt)" not in out,
+            f"sync: dsh_dispatch --help still says the root defaults to <REPO>/../wt: {tail(out)}")
+    return "adapter CI runs manual_step_scan, every job has a timeout; docs and --help name <repo name>-wt"
+
+
+
+def test_sync_500_dsh_setup_check_todo(tmp):
+    """5.0.0 sync (C1B: the variant's setup_check; base KI-045 / WO-410-20): dsh_setup_check.py says early, with the base
+    setup_check.py's own TODO_MISSING note (one source), when the todo list the base stop_gate.py reads cannot be read
+    (no `## TODO` section in RESUME_STATE.md); dsh_audit.py closeout would block once there with TODO_UNKNOWN. It is a
+    note, never a failure, also with --strict; a RESUME_STATE.md with the section has no note."""
+    folder = director_fixture(tmp / "todo" / "DIRECTOR")
+    for args in ((folder,), ("--strict", folder)):
+        expect("no TODO section", "dsh_setup_check", 0, *args,
+               says=["~ TODO_MISSING", "## TODO", "DSH_SETUP_CHECK: PASS dirs=1 problems=0"])
+    resume = folder / "RESUME_STATE.md"
+    write(resume, resume.read_text(encoding="utf-8") + "\n## TODO\n\n- [ ] finish the round owner=WO-001 due=2026-12-20\n")
+    expect("with a TODO section", "dsh_setup_check", 0, folder, says="DSH_SETUP_CHECK: PASS", lacks="TODO_MISSING")
+    return "no TODO section: TODO_MISSING note, PASS (also --strict); with one: no note"
+
+
+
+def test_sync_500_dsh_bootstrap_fast_path(tmp):
+    """5.0.0 sync (C1B: the variants' fast path writes /DIRECTOR/ and DIRECTOR/.gitignore; base KI-095): the DSH build
+    step DSH_OPERATIONS.md names (base bootstrap_repo.py --repo <REPO> --add .memsearch/) writes the anchored /DIRECTOR/
+    line and .memsearch/ into git's exclude file and a DIRECTOR/.gitignore of `*` where DIRECTOR/ has none; the doc says
+    so. Run on a throwaway repo; nothing is committed."""
+    repo = git_repo(tmp / "proj")
+    (repo / "DIRECTOR").mkdir()
+    write(repo / "DIRECTOR" / "RESUME_STATE.md", "x\n")
+    expect("bootstrap", BASE_TOOLS / "bootstrap_repo.py", 0, "--repo", repo, "--add", ".memsearch/",
+           says="BOOTSTRAP_REPO: DONE")
+    exclude = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+    require("/DIRECTOR/" in exclude and ".memsearch/" in exclude, f"sync: exclude lines: {exclude}")
+    ignore = repo / "DIRECTOR" / ".gitignore"
+    require(ignore.is_file() and ignore.read_text(encoding="utf-8").strip() == "*",
+            "sync: no DIRECTOR/.gitignore of * after the DSH build step")
+    ops = (HERE / "DSH_OPERATIONS.md").read_text(encoding="utf-8")
+    require("`/DIRECTOR/`" in ops and "--add .memsearch/" in ops and "`.gitignore`" in ops,
+            "sync: DSH_OPERATIONS does not describe /DIRECTOR/ and DIRECTOR/.gitignore")
+    return "/DIRECTOR/ and .memsearch/ in exclude, DIRECTOR/.gitignore of *; the doc matches"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2229,7 +2390,9 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording, test_ki_086_dsh_backup_variant_ignored, test_ki_038_dsh_topup_is_decision, test_ki_062_dsh_git_sealed,
+                               test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
+                               test_sync_500_dsh_bootstrap_fast_path]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

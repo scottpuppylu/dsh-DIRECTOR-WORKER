@@ -62,7 +62,7 @@
   - **未實測**：模型會不會把開始提示詞當成這條政策要的明確要求，要在真的 DSH 帳號跑過才知道（會花 DeepSeek 餘額，本版沒跑）。
   - 5.0.0 查本機的真實紀錄（KI-126）：這台電腦 132 個 DSH session（2026-10-23～12-02）一次 `schedule_*` 呼叫都沒有，所以還是**未實測**，要 PO 在真的 DSH 帳號跑一輪才驗得到（交 PO 最後驗）。跑過後總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py wakes`：列出每次 `schedule_*` 呼叫，`schedule_create` 另列 `target`、有沒有 `DTSTART`、是不是只叫一次（`COUNT=1`）、DSH 有沒有拒絕；最後一行 `DSH_WAKES ... schedule_create=0` 就是還沒排過。到點有沒有真的送到，紀錄裡看不出來（`NOT_VERIFIED`），要看那個 session 在 `WAKE_AT` 之後有沒有接著跑。
   - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 桌面版到時可能沒開：總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_wake.py arm --wake-at <WAKE_AT>`，建一次性的系統排程在 `WAKE_AT` 開 DSH（`dsh://open`；只在使用者登入時跑、不存密碼、到點一小時後自己刪；只刪自己記在 `<D>/dsh_wake.json` 的），桌面版一開，`schedule_create` 排的訊息就會送到。開始提示詞第 6 點已同意，不另外問、不請使用者自己設。目前只有 Windows（`schtasks`）；**未實測**：真的系統排程沒在本機建過（測試用假的排程器），到點開 DSH 後訊息有沒有送到也沒試。③ 排程工具不在（`minimal` 預設）時，開 app 也不會自己接續：寫好 `RESUME_STATE.md` 停下，回報裡寫明「下次開對話就接續」；要自動接續得在 DSH 開排程工具（使用者層設定，照開始提示詞第 3 點先列清單問）。
-  - 餘額用完不是時間到就會好：要 PO 自己儲值（付費），喚醒只是到時再試。
+  - 餘額用完不是時間到就會好：儲不儲值、儲多少是 PO 的決定（要付錢，只有 PO 能付；5.0.0 KI-038）。總監在回報的「要你決定的事」只寫一句「DeepSeek 餘額不足，要儲值才能繼續；要不要儲值？」，不寫操作步驟；喚醒只是到時再試。
 
 ## 權限（DW6；查證結果）
 

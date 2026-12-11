@@ -389,6 +389,19 @@ SHADOW = (("PO_PENDING.md", shadow_po_pending), ("RESUME_STATE.md", shadow_resum
           ("director_work.json", shadow_config))
 
 
+def todo_note(folder, notes):
+    """5.0.0 (KI-045 / WO-410-20 sync, C1B): the base setup_check.py's own TODO_MISSING note, one source: the todo list
+    the base stop_gate.py reads (the `TODO` section of RESUME_STATE.md, or runtime.stop_gate's todo_file / todo_json)
+    cannot be read. DSH runs stop_gate after the fact (dsh_audit.py closeout), where it blocks once with TODO_UNKNOWN;
+    setup only says so early. A note, never a failure, also with --strict (same as the base)."""
+    try:
+        base = neighbour("setup_check")
+    except Exception as error:  # noqa: BLE001 - a base tool that cannot be loaded is a note, not a crash
+        notes.append(f"TODO check skipped: the base setup_check.py cannot be loaded ({type(error).__name__})")
+        return
+    base.check_resume_todo(folder, notes)
+
+
 def check_director(folder, strict=False):
     """(problems, notes) for one DIRECTOR folder; the 2.2.1-ds.1 checks are shadow notes unless strict."""
     problems, notes = [], []
@@ -410,6 +423,7 @@ def check_director(folder, strict=False):
     config = folder / "director_work.json"
     if config.is_file():
         check_config(config, problems, notes)
+    todo_note(folder, notes)
     for name, check in SHADOW:
         path = folder / name
         if path.is_file():
