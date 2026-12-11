@@ -1236,6 +1236,14 @@
       "expect": "re-review P2-b..e: dsh_audit verify --from/--to reports a lone surrogate line by its seq only when it is in range (no OK then BROKEN); keys that differ only in a lone surrogate keep their values and a changed line is marked text_replaced; dsh_usage --out/--json and verify_dsh_run save keep a lone surrogate as a JSON escape (no traceback, no empty file); the dsh_session note and the user guide link only files that exist in the adapter folder",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_124_dsh_gitignore",
+      "ki": "KI-124",
+      "added": "5.0.0",
+      "expect": "the variant .gitignore keeps the base's ignores and adds .memsearch/, _work/, .DS_Store, Thumbs.db (git check-ignore in a scratch repo), leaves look-alikes such as work/, my_work/, memsearch.md alone, and is a recorded base override named in the README",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

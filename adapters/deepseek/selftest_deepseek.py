@@ -2075,6 +2075,36 @@ def test_ki_123_dsh_p2_followups(tmp):
     return f"verify range / seq, {len(both)} keys kept, JSON escapes read back, {len(links)} guide links"
 
 
+def test_ki_124_dsh_gitignore(tmp):
+    """5.0.0 KI-124 (WO-410-52; review 300 P2-6): the variant's .gitignore keeps what the base ignores and also ignores
+    what a DSH working copy makes (.memsearch/ index, _work/ trial scratch, .DS_Store, Thumbs.db), checked with git
+    check-ignore in a scratch repo. It does not ignore look-alikes (work/, my_work/, memsearch.md, a .py in the
+    adapter). The change is a recorded base override (BASE_SYNC.json with a reason) that the README names."""
+    need_git()
+    repo = tmp / "ki124_repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    shutil.copyfile(REPO / ".gitignore", repo / ".gitignore")
+
+    def ignored(path):
+        return subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", "--no-index", path]).returncode == 0
+    wanted = [".memsearch/index.db", "_work/ds2-trial/calls.jsonl", "sub/_work/x.txt", ".DS_Store", "docs/Thumbs.db",
+              "director_work.json", ".dw_trash/a.txt", ".dw_locks/x.lock", "tools/__pycache__/a.cpython-311.pyc"]
+    kept = ["work/a.md", "my_work/a.md", "memsearch.md", "adapters/deepseek/dsh_wake.py", "docs/_work.md",
+            "Thumbs.db.md", "README.md"]
+    for path in wanted:
+        require(ignored(path), f"ki124: {path} is not ignored")
+    for path in kept:
+        require(not ignored(path), f"ki124: {path} is ignored, it must not be")
+    registry = json.loads((HERE / "BASE_SYNC.json").read_text(encoding="utf-8"))
+    entry = registry["overrides"].get(".gitignore") or {}
+    require(entry.get("why") and re.fullmatch(r"[0-9a-f]{64}", entry.get("base_sha256", "")),
+            f"ki124: .gitignore is not a recorded override in BASE_SYNC.json: {entry}")
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    require("`.gitignore`" in readme, "ki124: the root README does not name the .gitignore override")
+    return f"{len(wanted)} paths ignored, {len(kept)} look-alikes kept, override recorded"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2085,7 +2115,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
-    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups]
+    everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

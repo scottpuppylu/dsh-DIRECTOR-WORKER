@@ -4,3 +4,11 @@ director_work.json
 .dw_locks/
 # 4.0.0 B7 (N7): the project trash of delete_guard.py --trash
 .dw_trash/
+# 5.0.0 dsh (KI-124, review 300 P2-6): what a DSH working copy makes that must not be committed (ds.7 had these)
+# DSH's memory index (bootstrap_repo.py --add .memsearch/ only writes the installed project's exclude file)
+.memsearch/
+# scratch of the variant's own trial runs (verify_dsh_run.py --out under _work/)
+_work/
+# OS files
+.DS_Store
+Thumbs.db

@@ -22,6 +22,10 @@
     "tools/REGRESSIONS.json": {
       "why": "the base registry plus the dsh known-issue tests (layer dsh, suite adapters/deepseek/selftest_deepseek.py, added 5.0.0: WO-410-14 / WO-410-52 / the dsh sync items); every base entry is kept as it is",
       "base_sha256": "9b98af70f7cdce66a2ed5be5a4e20fa657a106d2ad3c1d4dde5a6e676cb0bcd7"
+    },
+    ".gitignore": {
+      "why": "the base lines unchanged and in order, plus four lines a DSH working copy needs (5.0.0 KI-124, review 300 P2-6): .memsearch/ (DSH's memory index), _work/ (the variant's own trial scratch), .DS_Store and Thumbs.db (OS files; these two are not DSH-specific and are listed for the base)",
+      "base_sha256": "bd2428f0bd436492d59ec9c7d711d53f530d1d7c049ef2bbde04037a53c6fafe"
     }
   },
   "not_ported": {},
