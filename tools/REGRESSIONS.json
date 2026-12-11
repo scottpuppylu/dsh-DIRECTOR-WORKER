@@ -1204,6 +1204,14 @@
       "ki": "KI-074",
       "added": "5.0.0",
       "expect": "docs/15 copier evaluation + tracking line; docs/06b row points to it"
+    },
+    {
+      "name": "test_ki_028_dsh_chat_approval",
+      "ki": "KI-028",
+      "added": "5.0.0",
+      "expect": "dsh_approve.py --evidence dsh: only a root session's chat-box message (rpcId) approves the brief through the base spec_gate approve --from-chat; injected, model and worker words do not",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

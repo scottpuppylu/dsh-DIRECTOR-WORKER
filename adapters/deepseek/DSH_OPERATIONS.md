@@ -35,6 +35,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 調 worker 的模型/effort | 開子代理時帶 `reasoning_effort`（總監自己的由 PO 在 GUI 設定） | 不能中途改。要換 effort 就開接班子代理，交接靠 `RESUME_STATE.md`，並在 `ACTIVE_WORKSTREAMS.md` 記新 effort。 |
 | 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。重置時間讀不到（`stop_gate.py wake` 給 `RESET_AT: UNKNOWN`、30 分鐘後的 `WAKE_AT`）。免手動：開始提示詞第 6 點是 PO 事先的明確要求，總監自己用 `schedule_create`（`target: this_session`、`COUNT=1`）在 `WAKE_AT` 排喚醒；DSH 不認時先在對話請 PO 回一句再排，排程工具不在才請 PO 用系統排程（`README.md`「額度、重置時間、喚醒」，未實測）。 |
 | PO 待決 | `ask_user_question`（一次一題到三題，選項各一句說明）＋本機帳 `DIRECTOR/PO_PENDING.md` | 沒有 Claude 的私人頁面、置頂、留言叫醒。答案記回 `PO_PENDING.md` 的 `ANSWER`；聊天只說「待決帳新增 OD-xx」。 |
+| 初衷卡確認（5.0.0） | PO 在對話說確認後，總監跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_approve.py --brief <D>/BRIEF.md --evidence dsh` | 讀總監 session 紀錄，交基板 `spec_gate.py approve --from-chat` 判斷；只有對話框送出的訊息算 PO 的話（`README.md`「對話核准初衷卡」）。不請 PO 貼指令。 |
 | 要 PO 看圖挑 | 先把成品截圖用 markdown 圖放在同一則訊息，再用 `ask_user_question` 問 A/B | `ask_user_question` 的選項只有文字與說明，不能放圖；`present` 檔案卡回合結束後才出現，不能當成 PO 已先看到。 |
 | 成品給 PO 看 | `present({files:[{path, description}]})`；就在聊天附圖 | 一次 1～2 個最重要的檔（上限 8）；檔案卡在回合結束後出現在右側 sidebar，可預覽圖片；`present` 只宣告成品，不會替你判斷對不對。子代理做的成品要由**總監自己**呼叫 `present` 才會被宣告。 |
 | 結束工作線 | 沒有 interrupt／archive 工具 | 先 `send_message` 請它停在安全狀態並寫好 `RESUME_STATE.md`；完成後讓它閒置。真的失控時請 PO 在 GUI 的 subagent catalog 按 Stop，或在工作列的選單封存 session。 |

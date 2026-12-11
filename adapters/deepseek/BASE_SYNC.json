@@ -18,6 +18,10 @@
     "tools/selftest.py": {
       "why": "only the README needles of test_onboarding_v210 and PO_PAGE_WANTED name the DSH sentences (no Claude PO page, no docs/11; same kind of change as cdxdw); every other check is the base's (re-reviewed against the 5.0.0 batch-1 base v410-c1int 6d4730d (every base change applied; the two DSH lines kept) and base 4.0.1 (6ed4b2d; its CI runner fixes are taken line by line) and the base 4.0.0 freeze 80942a9, B9a-B9e: the merge kept those two lines and took every other base change, including the B9d worker_clone / run_worker checks and the B9e git-failure group test_git_fail_400b9e and reused-PID-safe cleanup)",
       "base_sha256": "1f0f9b1f9372e97e3ab9d9498369f9b283251c4a6cbae27ab2df8bacb1e143e7"
+    },
+    "tools/REGRESSIONS.json": {
+      "why": "the base registry plus the dsh known-issue tests (layer dsh, suite adapters/deepseek/selftest_deepseek.py, added 5.0.0: WO-410-14 / WO-410-52 / the dsh sync items); every base entry is kept as it is",
+      "base_sha256": "9b98af70f7cdce66a2ed5be5a4e20fa657a106d2ad3c1d4dde5a6e676cb0bcd7"
     }
   },
   "not_ported": {},

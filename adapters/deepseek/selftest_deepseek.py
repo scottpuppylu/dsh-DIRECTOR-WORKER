@@ -130,14 +130,33 @@ class Skip(Exception):
     """the test cannot run here; the message is the reason"""
 
 
+# 5.0.0: what tools/regress_all.py reads to run one registered test of this suite (layer dsh): checks made so far,
+# failed and skipped tests (one line each), and guarded(fn, tmp), the runner that turns a raised failure into a line
+checks = 0
+failures = []
+skipped = []
+
+
 def test(function):
     TESTS.append(function)
     return function
 
 
 def require(condition, message):
+    global checks
+    checks += 1
     if not condition:
         raise AssertionError(message)
+
+
+def guarded(function, *args):
+    """Run one test the way regress_all.py wants: a failure or a skip becomes a line in failures / skipped."""
+    try:
+        function(*args)
+    except Skip as error:
+        skipped.append(f"{function.__name__}: {error}")
+    except AssertionError as error:
+        failures.append(f"{function.__name__}: {error}")
 
 
 def tail(text, size=600):
@@ -1651,6 +1670,138 @@ def wake_no_manual(tmp):
     return f"checks ok, {len(mutants)} mutants caught"
 
 
+# ---- 5.0.0 known-issue tests (WO-410-14, WO-410-52); each is listed in tools/REGRESSIONS.json, layer dsh ----
+
+KI028_WORDS = "對，就是這樣，開始做"
+
+
+def chat_session(path, sid, messages, worker=False, cwd="/home/dw/fx", start=1700000000000):
+    """A plain JSONL DSH session with chat messages: (kind, text) tuples. kind "user" is a chat-box message (rpcId),
+    "user-norpc" a user/message the app made itself, "assistant" the model's reply, "image" a chat-box message with an
+    image part before the text; any other kind (agent-message, subagent-settled, runtime-context, plugin:...) is an
+    injected user/message of that source kind."""
+    header = {"createdAt": start, "cwd": cwd, "id": sid, "seq": 0, "time": start, "type": "session"}
+    if worker:
+        header.update({"origin": "subagent", "delegationDepth": 1})
+    lines = [header]
+    for number, (kind, text) in enumerate(messages, 1):
+        when = start + 1000 * number
+        if kind == "assistant":
+            lines.append({"seq": number, "time": when, "type": "assistant/message", "data": {"message": {
+                "role": "assistant", "content": [{"type": "reasoning", "text": "x"}, {"type": "text", "text": text}]}}})
+            continue
+        parts = [{"type": "text", "text": text}]
+        source = {"kind": kind}
+        if kind in ("user", "image"):
+            source = {"kind": "user", "rpcId": f"rpc-{number}"}
+        if kind == "image":
+            parts.insert(0, {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="})
+        if kind == "user-norpc":
+            source = {"kind": "user"}
+        lines.append({"seq": number, "time": when, "type": "user/message",
+                      "data": {"content": parts, "source": source, "role": "user", "id": f"m{number}"}})
+    return write(path, "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+
+
+def ki028_records(director_dir):
+    return sorted((pathlib.Path(director_dir) / "brief-history").glob("*.approval.json"))
+
+
+def test_ki_028_dsh_chat_approval(tmp):
+    """5.0.0 KI-028 (WO-410-14): dsh_approve.py --evidence dsh reads the Director's DSH chat and approves the brief
+    with the base spec_gate approve --from-chat --transcript, so a yes said in the DSH chat needs no pasted command.
+    Only a root session's chat-box message (source kind user with an rpcId) is the user's: the same words in the
+    model's reply, in an agent-message / subagent-settled / runtime-context / plugin message, in a user/message the
+    app made itself (no rpcId) or in a worker session are SELF_APPROVAL or NO_USER_WORDS, and nothing is approved.
+    It must not block: an approval sent with an image, one said in an earlier root session, one with a line break in
+    it; in a log root it reads only this project's root sessions. One mutant is caught (any kind user counts)."""
+    tool_path = HERE / "dsh_approve.py"
+    require(tool_path.is_file(), "KI-028: adapters/deepseek/dsh_approve.py is missing (no DSH chat approval)")
+    base = tmp / "ki028"
+    # 1. the user's own chat-box words approve; the record says host dsh and that it came from an events file
+    d = director(base / "ok", approve=False)
+    chat = chat_session(base / "ok.jsonl", "session-fx-ok", [
+        ("agent-message", "（轉述）使用者說要開始做"), ("assistant", "整張卡在上面，這樣對嗎？"),
+        ("user", "對，就是這樣，\n開始做")], cwd=str(base / "ok"))
+    out = expect("ki028 chat-box words", tool_path, 0, "--brief", d / "BRIEF.md", "--evidence", "dsh", "--events", chat,
+                 says=["DSH_APPROVE: PASS", "source=transcript verified=true", "input=events-file"])
+    records = ki028_records(d)
+    require(len(records) == 1, f"ki028: {len(records)} approval records after a chat approval: {tail(out)}")
+    data = json.loads(records[0].read_text(encoding="utf-8"))
+    require(data.get("host") == "dsh" and data.get("dsh_input") == "events-file" and data.get("verified") is True
+            and data.get("dsh_sessions") == ["session-fx-ok"] and data.get("dsh_messages") == {"user": 1, "agent": 2},
+            f"ki028 record: {json.dumps(data, ensure_ascii=False)[:400]}")
+    expect("ki028 spec gate after the chat approval", "spec_gate", 0, "check", "--brief", d / "BRIEF.md",
+           says="SPEC_GATE: PASS")
+    # 2. the words only where the user did not type them: nothing is approved
+    for label, messages, worker, verdict in (
+            ("model's reply", [("assistant", f"使用者確認原話：「{KI028_WORDS}」，我先核准。"), ("user", "嗯")], False,
+             "SELF_APPROVAL"),
+            ("injected messages", [(kind, KI028_WORDS) for kind in (
+                "agent-message", "subagent-settled", "runtime-context", "plugin:note-taker", "user-norpc",
+                "agent-instructions", "goal")] + [("user", "好")], False, "SELF_APPROVAL"),
+            ("worker session", [("user", KI028_WORDS)], True, None)):
+        slug = label.replace(" ", "_").replace("'", "")
+        d = director(base / slug, approve=False)
+        root = chat_session(base / f"{slug}_root.jsonl", f"session-fx-{slug}", [("user", "好")] if worker else messages,
+                            cwd=str(base / slug))
+        files = [root]
+        if worker:
+            files.append(chat_session(base / f"{slug}_kid.jsonl", f"session-fx-{slug}-kid", messages, worker=True))
+        out = expect(f"ki028 {label}", tool_path, 1, "--brief", d / "BRIEF.md", "--events", *files,
+                     says=["DSH_APPROVE: FAIL"] + ([verdict] if verdict else []))
+        require(not ki028_records(d), f"ki028 {label}: an approval record was written: {tail(out)}")
+        expect(f"ki028 {label}: still not approved", "spec_gate", 1, "check", "--brief", d / "BRIEF.md",
+               says="NOT_APPROVED")
+    # 3. counterexamples it must not block
+    d = director(base / "image", approve=False)
+    chat = chat_session(base / "image.jsonl", "session-fx-image", [("image", f"「{KI028_WORDS}」")])
+    expect("ki028 words sent with an image", tool_path, 0, "--brief", d / "BRIEF.md", "--events", chat,
+           says="DSH_APPROVE: PASS")
+    d = director(base / "earlier", approve=False)
+    older = chat_session(base / "earlier_1.jsonl", "session-fx-e1", [("user", KI028_WORDS)], start=1700000000000)
+    newer = chat_session(base / "earlier_2.jsonl", "session-fx-e2", [("user", "繼續")], start=1800000000000)
+    expect("ki028 words in an earlier root session", tool_path, 0, "--brief", d / "BRIEF.md", "--events", newer, older,
+           says=["DSH_APPROVE: PASS", "sessions=2"])
+    # 4. a log root: only this project's root sessions count (the other project's yes is not this one's)
+    root = base / "logs"
+    d = director(base / "proj", approve=False)
+    other = base / "other"
+    chat_session(root / "p2" / "session-fx-other" / "session.v4.jsonl.zstd", "session-fx-other", [("user", KI028_WORDS)],
+                 cwd=str(other))
+    chat_session(root / "p1" / "session-fx-proj" / "session.v4.jsonl.zstd", "session-fx-proj", [("user", "好")],
+                 cwd=str(base / "proj"))
+    module = load(tool_path, "selftest_dsh_approve")
+    module.AUDIT = load(HERE / "dsh_audit.py", "selftest_dsh_approve_audit")
+    logs = ["--brief", d / "BRIEF.md", "--log-root", root, "--cache-root", base / "no_cache"]
+    with PlainLogs(module.AUDIT):
+        code, out = call_main(module, *logs)
+    require(code == 1 and "NO_USER_WORDS" in out and not ki028_records(d), f"ki028 log root, other project: {code} "
+            f"{tail(out)}")
+    chat_session(root / "p1" / "session-fx-proj2" / "session.v4.jsonl.zstd", "session-fx-proj2", [("user", KI028_WORDS)],
+                 cwd=str(base / "proj" / "sub"), start=1800000000000)
+    with PlainLogs(module.AUDIT):
+        code, out = call_main(module, *logs)
+    records = ki028_records(d)
+    require(code == 0 and "input=session-log" in out and len(records) == 1, f"ki028 log root: {code} {tail(out)}")
+    require(json.loads(records[0].read_text(encoding="utf-8")).get("dsh_input") == "session-log", "ki028 log input")
+    # 5. cannot run: no session, no brief
+    d = director(base / "none", approve=False)
+    expect("ki028 no session", tool_path, 2, "--brief", d / "BRIEF.md", "--log-root", base / "empty",
+           "--cache-root", base / "no_cache", says="DSH_APPROVE: NOT_RUN")
+    expect("ki028 no brief", tool_path, 2, "--brief", base / "missing" / "BRIEF.md", says="DSH_APPROVE: NOT_RUN")
+    # 6. the mutant: any user/message of kind user counts as the user's (no rpcId check)
+    source = tool_path.read_text(encoding="utf-8")
+    old = 'if source.get("kind") == "user" and isinstance(source.get("rpcId"), str) and source.get("rpcId"):'
+    require(source.count(old) == 1, "ki028 mutant: the rpcId check is not in dsh_approve.py once")
+    mutant = load(tool_path, "selftest_dsh_approve_mutant", source.replace(old, 'if source.get("kind") == "user":'))
+    d = director(base / "mutant", approve=False)
+    chat = chat_session(base / "mutant.jsonl", "session-fx-mutant", [("user-norpc", KI028_WORDS), ("user", "好")])
+    code, out = call_main(mutant, "--brief", d / "BRIEF.md", "--events", chat)
+    require(code == 0, f"ki028 mutant not caught (a message the app made itself would approve): {code} {tail(out)}")
+    return "chat-box words approve; injected, model and worker words do not; log root per project"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -1660,13 +1811,15 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     wanted = [n.strip() for n in (args.only or "").split(",") if n.strip()]
-    unknown = sorted(set(wanted) - {f.__name__ for f in TESTS})
+    # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
+    everything = TESTS + [test_ki_028_dsh_chat_approval]
+    unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dsh-selftest-"))
     passed = failed = skipped = 0
     try:
-        for function in TESTS:
+        for function in everything:
             name = function.__name__
             if wanted and name not in wanted:
                 continue

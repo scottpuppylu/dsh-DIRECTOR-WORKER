@@ -78,7 +78,7 @@
 
 ## 沿用上游
 
-其餘基板檔逐位元組沿用。改過的（理由在 `BASE_SYNC.json`）：`README.md`、`CHANGELOG.md`、`VERSION`（本變體自己的）；`tools/selftest.py` 只改 README 檢查的兩處字。
+其餘基板檔逐位元組沿用。改過的（理由在 `BASE_SYNC.json`）：`README.md`、`CHANGELOG.md`、`VERSION`（本變體自己的）；`tools/selftest.py` 只改 README 檢查的兩處字；`tools/REGRESSIONS.json` 只加 DSH 的回歸測試（layer dsh）。
 
 ## 拿掉（NOT_PORTED）
 

@@ -100,6 +100,18 @@ DSH 有實驗性的 hook 橋外掛（`@deepseek-ai/dsh-hooks-claude-code`）這�
 - DSH 不跑它也能呼叫 `subagent`；代理也可以自己跑 `spec_gate.py approve`（Claude Code 有 hook 擋，DSH 沒有）。
 - 事後一定查得到：沒有 DISPATCH 行的派工，`dispatch_check.py --log` 和 `gate_check.py --match --dispatch-log` 會 exit 非 0；`dsh_audit.py build` 重建的紀錄裡，每一次 `subagent` 呼叫都有一行。
 
+## 對話核准初衷卡（5.0.0，KI-028）
+
+使用者在 DSH 對話裡說「對，開始做」，總監自己跑一次，不要請使用者貼指令或按任何東西：
+
+    python -I -X utf8 <D>/adapters/deepseek/dsh_approve.py --brief <D>/BRIEF.md --evidence dsh
+
+- 它讀總監（根 session）的 DSH 紀錄，把對話寫成 `brief-history/dsh-chat-<時間>.jsonl`，交給基板 `spec_gate.py approve --from-chat --transcript` 判斷；核准紀錄 `<版次>-<sha256>.approval.json` 另外記 `host: dsh`、讀了哪些 session。
+- 只有對話框送出的訊息（`source.kind` 是 `user`、帶 `rpcId`）算使用者的話。模型自己的回覆、別的代理轉述（agent-message）、子代理完成通知、系統塞的提示、外掛訊息、app 自己產生的訊息、worker session 都不算：原話只出現在那些地方時是 `SELF_APPROVAL`／`NO_USER_WORDS`，不寫核准紀錄。
+- 不會擋：附圖片一起送的確認、同一專案較早的總監 session 裡說的確認、空白或換行不同的原話。
+- 讀不到紀錄（沒有 Node、找不到 session）時印 `DSH_APPROVE: NOT_RUN`；這時基板的 `spec_gate.py approve --from-chat`（不帶 transcript）照樣能記，只是標成 `source=brief verified=false`。
+- 驗證狀態：本機真實 DSH 0.2.2 紀錄讀取與核准已驗；DSH 裡由總監在真的專案跑一整輪（WO-18）**未實測**，排程送來的訊息算不算使用者的話也**未實測**（本機紀錄沒有這種訊息）。
+
 ## 版本
 
 本資料夾和 repo 同版：`VERSION` 是 `4.0.1+ds.10`，`BASE_VERSION` 是 `4.0.1`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。
