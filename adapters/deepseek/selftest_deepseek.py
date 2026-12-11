@@ -2380,6 +2380,33 @@ def test_sync_500_dsh_bootstrap_fast_path(tmp):
     return "/DIRECTOR/ and .memsearch/ in exclude, DIRECTOR/.gitignore of *; the doc matches"
 
 
+
+def test_ki_100_dsh_iso_any_fraction(tmp):
+    """5.0.0 KI-100 (C1C sync item 6, dsh side): the adapter's own ISO readers take a fraction of any length on every
+    supported Python (3.9 reads only 3 or 6 digits by itself): dsh_audit's --since / --until window keeps a call whose
+    time has 7 or 9 digits (it was dropped as unreadable), and dsh_wake --wake-at reads a copied .NET or Go time. A time
+    without a zone stays local time (the adapter's meaning), Z is UTC, garbage is None."""
+    utc = datetime.timezone.utc
+    session = load(HERE / "dsh_session.py", "dsh_session_ki100")
+    want = datetime.datetime(2026, 12, 12, 7, 30, 0, 123456, tzinfo=utc)
+    for text in ("2026-12-12T07:30:00.1234567Z", "2026-12-12T07:30:00.123456789+00:00", "2026-12-12T15:30:00.1234567+08:00"):
+        got = session.parse_iso_local(text)
+        require(got == want, f"ki100: {text} read as {got!r}")
+    require(session.parse_iso_local("2026-12-12T07:30:00.5Z") == datetime.datetime(2026, 12, 12, 7, 30, 0, 500000, tzinfo=utc),
+            "ki100: one fraction digit")
+    naive = session.parse_iso_local("2026-12-12T07:30:00")
+    require(naive is not None and naive.tzinfo is not None
+            and naive == datetime.datetime(2026, 12, 12, 7, 30).astimezone(), f"ki100: no zone is not local: {naive!r}")
+    require(session.parse_iso_local("not a time") is None and session.parse_iso_local(None) is None, "ki100: garbage")
+    audit = load(HERE / "dsh_audit.py", "dsh_audit_ki100")
+    since, until = datetime.datetime(2026, 12, 12, tzinfo=utc), datetime.datetime(2026, 12, 13, tzinfo=utc)
+    require(audit.in_window("2026-12-12T07:30:00.1234567+00:00", since, until), "ki100: a 7-digit time left the window")
+    require(not audit.in_window("2026-12-14T07:30:00.1234567+00:00", since, until), "ki100: a later time is in the window")
+    wake = load(HERE / "dsh_wake.py", "dsh_wake_ki100")
+    require(wake.parse_time("2026-12-12T07:30:00.123456789Z") == want, "ki100: dsh_wake --wake-at with 9 digits")
+    return "7 / 9 / 1 fraction digits read, no zone = local, garbage None; in_window and --wake-at use it"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2392,7 +2419,7 @@ def main(argv=None):
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
     everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording, test_ki_086_dsh_backup_variant_ignored, test_ki_038_dsh_topup_is_decision, test_ki_062_dsh_git_sealed,
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
-                               test_sync_500_dsh_bootstrap_fast_path]
+                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

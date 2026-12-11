@@ -1312,6 +1312,14 @@
       "expect": "the DSH build step (base bootstrap_repo --add .memsearch/) writes /DIRECTOR/ and .memsearch/ into git's exclude file and a DIRECTOR/.gitignore of *; DSH_OPERATIONS says so",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_100_dsh_iso_any_fraction",
+      "ki": "KI-100",
+      "added": "5.0.0",
+      "expect": "the adapter's ISO readers (dsh_session.parse_iso_local, dsh_audit in_window, dsh_wake --wake-at) read a fraction of 1-9 digits on Python 3.9 too; no zone = local time, Z = UTC, garbage = None",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

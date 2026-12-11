@@ -720,6 +720,27 @@ def iso_from_ms(milliseconds):
     return datetime.datetime.fromtimestamp(milliseconds / 1000.0).astimezone().isoformat(timespec="milliseconds")
 
 
+FRACTION = re.compile(r"([T ]\d{2}:\d{2}:\d{2})[.,](\d+)")
+
+
+def parse_iso_local(text):
+    """5.0.0 (KI-100 sync, same rule as the base tools/_runtime.parse_iso): an aware datetime from ISO 8601 text, or
+    None. Z is UTC; a fraction of any length (1-9 digits: JS 3, .NET 7, Go 9) is padded or cut to 6, which Python
+    before 3.11 needs. Unlike the base, a time without a zone is LOCAL time (what a person types for --wake-at and what
+    this adapter has always meant), not UTC."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    value = text.strip()
+    if value.endswith(("Z", "z")):
+        value = value[:-1] + "+00:00"
+    value = FRACTION.sub(lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", value, count=1)
+    try:
+        moment = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.astimezone()
+
+
 def parse_day(text, end=False):
     """Aware local datetime for a YYYY-MM-DD date (end=True: the next day, for an inclusive --until).
 

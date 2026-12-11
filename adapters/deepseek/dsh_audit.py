@@ -832,12 +832,9 @@ def in_window(ts, since=None, until=None):
     call counts, with a window a call without a readable time does not."""
     if since is None and until is None:
         return True
-    try:
-        moment = datetime.datetime.fromisoformat(ts)
-    except (TypeError, ValueError):
+    moment = dsh.parse_iso_local(ts)  # 5.0.0 (KI-100 sync): any fraction length, on Python 3.9 too
+    if moment is None:
         return False
-    if moment.tzinfo is None:
-        moment = moment.astimezone()
     return not ((since and moment < since) or (until and moment >= until))
 
 

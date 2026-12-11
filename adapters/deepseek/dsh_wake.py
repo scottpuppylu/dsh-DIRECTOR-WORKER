@@ -35,6 +35,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -103,6 +104,10 @@ def parse_time(text):
     value = text.strip()
     if value.endswith(("Z", "z")):
         value = value[:-1] + "+00:00"
+    # 5.0.0 (KI-100 sync, the base tools/_runtime.parse_iso rule): a fraction of any length is padded or cut to 6
+    # digits, which Python before 3.11 needs (a copied .NET or Go time has 7 or 9)
+    value = re.sub(r"([T ]\d{2}:\d{2}:\d{2})[.,](\d+)", lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", value,
+                   count=1)
     try:
         moment = datetime.datetime.fromisoformat(value)
     except ValueError as error:
