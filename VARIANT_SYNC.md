@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`dsh-DIRECTOR-WORKER` `4.0.1+ds.10`）跟隨基板 `4.0.1`（公開發版 commit `6ed4b2d`，即標籤 `v4.0.1`）；5.0.0 開發中先合入整合基板 `v410-b3w` `9073b4e`（C4S，含 C4B 和 KI-270～275；版號仍是 4.0.1，發版時再改）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`dsh-DIRECTOR-WORKER` `4.0.1+ds.10`）跟隨基板 `4.0.1`（公開發版 commit `6ed4b2d`，即標籤 `v4.0.1`）；5.0.0 開發中先合入整合基板 `v410-b3w` `92ff40e`（C4S，含 C4B 和 KI-270～275；版號仍是 4.0.1，發版時再改）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -14,7 +14,7 @@ python -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版號�
 
 ```text
 BASE_VERSION = 4.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 9073b4e2e7031d11d964cfe52ecf3a6c130a138b   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = 92ff40e75f2e8894d29ade9355a0cfc43260d6b3   # 合併進來的基板 commit（7～40 位 hex）
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 

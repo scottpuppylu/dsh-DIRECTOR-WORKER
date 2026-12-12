@@ -1,15 +1,15 @@
 {
   "schema": "dw-base-sync/1",
   "adapter": "adapters/deepseek/",
-  "base_commit": "9073b4e2e7031d11d964cfe52ecf3a6c130a138b",
+  "base_commit": "92ff40e75f2e8894d29ade9355a0cfc43260d6b3",
   "overrides": {
     "README.md": {
       "why": "variant README (templates/VARIANT_README.md, D8): what dshdw is, the series table, 新增 / 沿用上游 / 拿掉, cross-variant borrowing, install for DeepSeek Harness (details in adapters/deepseek/README.md); re-reviewed against the 5.0.0 base v410-b3w 4144630 (its README change is the KI-194/KI-256 start-prompt line 1 `讀 README.md、BOOTSTRAP.md、…` without a fixed order, ported here) and the 5.0.0 batch-2 base (v410-c1int 196a5f4: its README changes shorten the base's own start and must-read text, nothing this README carries; batch-1 6d4730d: the series table only, which this README already has) and base 4.0.1 (6ed4b2d; its README change is the version and the series table only) and the base 4.0.0 freeze 80942a9 (B9a-B9e; B9d and B9e do not touch README; the base change in B9a-B9c is only its series table, which this README already had since 4.0.0+ds.9 review P2-3; base row 4.0.0, freeze 80942a9; the B8g version rule X.Y.Z+<標籤>.N with ds as the label; the B8d rule sentence and the docs/14 pointers kept); 4.0.0+ds.9 made it shorter so the beginner chain keeps room for the DW section generated from templates/AGENTS.md (N10)",
       "base_sha256": "218896d22a2cfc95cc72a45edae836686f457480a1a4a1f1a93b6c5dfc25cd70"
     },
     "CHANGELOG.md": {
-      "why": "the variant's own history (4.0.1+ds.10, 4.0.0+ds.9, 3.0.0-ds.8 with the upstream handling table, then the dsh history up to 2.6.0-ds.7); the base history is kept byte for byte in CHANGELOG-upstream.md (base 4.0.1 plus the formal 5.0.0 section (VERSION still 4.0.1) of the batch-2 base v410-c1int 196a5f4); re-reviewed against the 5.0.0 base v410-b3w 9073b4e (C4B and KI-270 to KI-275; CHANGELOG-upstream.md is its byte copy; the variant's own history needs nothing from it)",
-      "base_sha256": "b93563e6ed95e6e0f84eca67c2509767b18eebdcb8e2b82d83a036fd47df7367"
+      "why": "the variant's own history (4.0.1+ds.10, 4.0.0+ds.9, 3.0.0-ds.8 with the upstream handling table, then the dsh history up to 2.6.0-ds.7); the base history is kept byte for byte in CHANGELOG-upstream.md (base 4.0.1 plus the formal 5.0.0 section (VERSION still 4.0.1) of the batch-2 base v410-c1int 196a5f4); re-reviewed against the 5.0.0 base v410-b3w 92ff40e (C4B and KI-270 to KI-275; CHANGELOG-upstream.md is its byte copy; the variant's own history needs nothing from it)",
+      "base_sha256": "9d8d53f392ef0ddf9a09ef458fd39874d04e95dbf5a955a7148604d21766f36e"
     },
     "VERSION": {
       "why": "the variant version 4.0.1+ds.10 (base 4.0.0 B8a form +<label>.<n>; the serial continues from 4.0.0+ds.9 and 3.0.0-ds.8, PO 2026-11-28); the base version is in BASE_VERSION",
