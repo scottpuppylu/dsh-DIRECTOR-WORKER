@@ -29,7 +29,6 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `README.md` | DeepSeek Harness 變體說明頁（`4.0.1+ds.10`、系列表、新增／沿用／拿掉／跨變體借用／安裝，配合 24 KB 必讀鏈上限） |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
 | `VERSION` | 變體版號 `4.0.1+ds.10`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
-| `tools/selftest.py` | 只改 `test_onboarding_v210` 與 `PO_PAGE_WANTED` 兩處 README 檢查句（DSH 沒有 Claude 待決頁網頁、不用 `docs/11`） |
 | `.gitignore` | 基板的行照原順序不動（5.0.0 起基板已含 `.DS_Store`、`Thumbs.db`、`.dw_state/`），後面多擋 DSH 工作副本會產生的 `.memsearch/`、`_work/`（KI-124） |
 
 ## 從別的變體借的做法

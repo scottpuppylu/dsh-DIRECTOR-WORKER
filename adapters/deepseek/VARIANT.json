@@ -5,5 +5,11 @@
   "block_rule_modules": [
     "adapters/deepseek/dsh_guard.py"
   ],
-  "_why_block_rule_modules": "5.0.0 C4V A1 (KI-251): dsh_guard.py BLOCK_RULES (DSH_GIT_DISCARD, DSH_GIT_DELETE_REF, DSH_KILL_BY_NAME) with purpose / why_not_remind / exit / negatives and false_block_probe; the base rules_purpose_check.py reads them. DSH has no hook, so these rules are checked after the fact by dsh_audit.py guard, not blocked live"
+  "_why_block_rule_modules": "5.0.0 C4V A1 (KI-251): dsh_guard.py BLOCK_RULES (DSH_GIT_DISCARD, DSH_GIT_DELETE_REF, DSH_KILL_BY_NAME) with purpose / why_not_remind / exit / negatives and false_block_probe; the base rules_purpose_check.py reads them. DSH has no hook, so these rules are checked after the fact by dsh_audit.py guard, not blocked live",
+  "readme_words": {
+    "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）": "其他照地圖需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）",
+    "建置時就把待決頁做成我的 Claude 私人頁面並置頂": "這一題也記進 DIRECTOR/PO_PENDING.md",
+    "選擇題和成品截圖放在同一個待決頁": "沒有網頁，用第 6 步第 4 點備援"
+  },
+  "_why_readme_words": "5.0.0 C4V DSH2 (KI-255): the base README sentences the dsh README says in its own words (DSH has no Claude PO page and no docs/11; the fallback is BOOTSTRAP step 6 point 4); the base selftest reads this table, so dsh keeps no tools/selftest.py override"
 }

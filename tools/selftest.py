@@ -1210,7 +1210,7 @@ def test_onboarding_v210(tmp):
                ("docs/12_chat_to_product.md", "建 `tools/`，跑 `gate_check --order` 和追溯核對"),
                ("BOOTSTRAP.md", "貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前"),
                ("BOOTSTRAP.md", "表中標「延後」的步驟到那時才做"),
-               ("README.md", "其他照地圖需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）")]  # dshdw: DSH wording, no docs/11
+               ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）")]
     for path, needle in readme_swap(wanted):  # 5.0.0 C3L4 (KI-255)
         total += 1
         if needle not in docs[path]:
@@ -8116,8 +8116,7 @@ def killed(name, wrong):
 
 
 PO_PAGE_WANTED = [
-    # dshdw: DSH has no Claude page; the README names the fallback (BOOTSTRAP step 6 point 4) instead
-    ("README.md", "這一題也記進 DIRECTOR/PO_PENDING.md"), ("README.md", "沒有網頁，用第 6 步第 4 點備援"),
+    ("README.md", "建置時就把待決頁做成我的 Claude 私人頁面並置頂"), ("README.md", "選擇題和成品截圖放在同一個待決頁"),
     ("BOOTSTRAP.md", '`{"db": {}, "user": {}, "assets": {}, "comments": {}}`'), ("BOOTSTRAP.md", "`icon` 用 `checklist`"),
     ("BOOTSTRAP.md", "`pin: true`"), ("BOOTSTRAP.md", "PO_PAGE_URL: <網址>"), ("BOOTSTRAP.md", "PO_PAGE_PINNED: yes"),
     ("BOOTSTRAP.md", "PO_PAGE_URL: NONE reason=<原因>"), ("BOOTSTRAP.md", "PO_PAGE_PINNED: no reason=<原因>"),

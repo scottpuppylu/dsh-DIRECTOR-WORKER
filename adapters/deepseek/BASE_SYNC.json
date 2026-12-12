@@ -15,10 +15,6 @@
       "why": "the variant version 4.0.1+ds.10 (base 4.0.0 B8a form +<label>.<n>; the serial continues from 4.0.0+ds.9 and 3.0.0-ds.8, PO 2026-11-28); the base version is in BASE_VERSION",
       "base_sha256": "cd6321af37482f49efc326524a9fcd7fc86902a48da8d4bbd3dc718d290c3fea"
     },
-    "tools/selftest.py": {
-      "why": "only the README needles of test_onboarding_v210 and PO_PAGE_WANTED name the DSH sentences (no Claude PO page, no docs/11; same kind of change as cdxdw); every other check is the base's (re-reviewed against the 5.0.0 base v410-b3w 4144630 (git merge-file; the one conflict was the onboarding needle loop, now the base readme_swap loop with the DSH needle kept) and the 5.0.0 batch-2 base v410-c1int 196a5f4 (every base change applied with git merge-file, no conflict; the two DSH lines kept) and base 4.0.1 (6ed4b2d; its CI runner fixes are taken line by line) and the base 4.0.0 freeze 80942a9, B9a-B9e: the merge kept those two lines and took every other base change, including the B9d worker_clone / run_worker checks and the B9e git-failure group test_git_fail_400b9e and reused-PID-safe cleanup)",
-      "base_sha256": "e0c81bfd4b4b0ebbc297cb78e0587beaec3ee72082ae72dc6d39b06a1ff17bfd"
-    },
     ".gitignore": {
       "why": "the base lines unchanged and in order, plus two lines a DSH working copy needs (5.0.0 KI-124, review 300 P2-6): .memsearch/ (DSH's memory index) and _work/ (the variant's own trial scratch); re-reviewed against the 5.0.0 base v410-b3w 4144630, whose own lines now carry .DS_Store, Thumbs.db (C3L4 KI-257) and .dw_state/ (C3W), so the DSH part no longer repeats the two OS files",
       "base_sha256": "042397682873707dc866acea1580b246067c25d640f377a85e39eeb38848cbeb"
