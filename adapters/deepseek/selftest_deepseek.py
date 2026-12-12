@@ -2,7 +2,8 @@ r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 4.0.1+ds.10).
 
   python -I -X utf8 adapters/deepseek/selftest_deepseek.py [--only NAME,NAME] [--verbose] [--keep]
 
-Tests only what adapters/deepseek/ adds; the base tools are tested by the base tools/selftest.py (run it too).
+Tests only what adapters/deepseek/ adds; the base tools are tested by the base tools/selftest.py (run it too;
+`tools/selftest.py --only NAME,NAME` runs some of its groups, 5.0.0 C4B KI-264).
 Every test works in a temp folder and writes nothing in the repo. A gate tool must never pass without an exit code:
 the dispatch and release tests run steps that time out, are killed, exit non-zero or print nothing, and check that
 each one blocks. A test that cannot run here (no git) is a SKIP with its reason, never a PASS.
