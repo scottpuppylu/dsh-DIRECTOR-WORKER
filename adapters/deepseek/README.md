@@ -6,6 +6,8 @@
 
 **DSH 沒有 hook，靠紀律＋事後稽核，不是即時擋。** 基板 4.0.0 的 hook 接點（B7）在 DSH 上沒有對應事件可以接，所以改成：開 worker 前跑 `dsh_dispatch.py`（印 GO 才開），收工前跑 `dsh_audit.py closeout --session <總監 session id> --config director_work.json`（它也跑 `guard`，只查這個 session 和它開的子代理有沒有危險指令和總監寫檔；FAIL 就照 NEXT 做完再收）。這些都是工具自己的結束碼，DSH 不會因為它們停下任何動作。
 
+**Windows 沙箱設不了資料夾權限時（5.0.0 實跑發現）** `--permission-mode workspace-write`（或 App 的工作區權限）在某些 Windows 資料夾會出現 `windows-acl workspace grant failed ... Win32 5`：沙箱沒辦法替專案資料夾加寫入權，所有 shell 指令都不會執行，連 `git --version` 都跑不了。這不是 dshdw 的關卡，照流程等也不會好。看到這個錯誤，請使用者在 DSH 把這個對話切到完全權限（CLI：`--permission-mode danger-full-access`）一次，再叫總監「繼續」；總監規則仍由 `dsh_dispatch.py`、`dsh_audit.py closeout` 把關。總監遇到它只問一次，寫進 `PO_PENDING.md`，不要每輪重試再問。
+
 ## 新增（基板沒有的）
 
 | 檔案 | 做什麼 | 為什麼基板沒有 |
