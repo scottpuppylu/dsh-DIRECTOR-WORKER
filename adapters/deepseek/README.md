@@ -26,6 +26,7 @@
 | `release_ds.py` | 發版：`ds_version` → `base_sync_check` → `selftest_deepseek` → 基板 `release.py` | 同上 |
 | `base_sync_check.py`、`BASE_SYNC.json` | 每個基板檔逐位元組相同，或登記成覆寫並寫理由；入口呼叫基板 `tools/base_sync_check.py` | 登記表是變體才有的 |
 | `VARIANT.json` | `default_strength` light；`rules_section` 指向 `AGENTS_PROJECT_SECTION.md`（量必讀鏈時算進去） | 基板的預設是 standard |
+| `RULES_REGISTRY.json` | 5.0.0：dsh 自己的規則登記表。`dsh_guard.py` 的三條擋下規則（`DSH_GIT_DISCARD`、`DSH_GIT_DELETE_REF`、`DSH_KILL_BY_NAME`）登記成 block 列；目的、合法出口、反例寫在 `dsh_guard.py` 的 `BLOCK_RULES`，基板 `rules_registry.py check` 一起讀 | 這三條是 dsh 自己的程式判斷的 |
 | `install_deepseek.py` | 把本資料夾裝進 `<REPO>/DIRECTOR/adapters/deepseek/`，先備份、驗雜湊 | 基板 `install.py` 只裝 `tools/` |
 | `selftest_deepseek.py` | 本資料夾的測試（每條 4.0.0 閘門和收工判斷都有，並各有改壞就要抓到的 mutation） | 同上 |
 | `DSH_EFFORT_TABLE.json` | DSH 的 effort 表（off／low／high／max），給基板 `dispatch_check.py --table` 用 | 基板預設表是 Claude 的等級 |

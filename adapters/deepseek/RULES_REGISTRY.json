@@ -1,0 +1,50 @@
+{
+  "schema": "dw-rules-registry/1",
+  "about": "The dsh variant's rules (5.0.0 C4S): how each normative sentence the DeepSeek adapter keeps by its own code is put into practice. tools/rules_registry.py check reads tools/RULES_REGISTRY.json plus this file. The three block rows name the ids of adapters/deepseek/dsh_guard.py BLOCK_RULES; their purpose, why a reminder is not enough, the allowed way and the counter-examples stay in that table (VARIANT.json block_rule_modules), which rules_registry (base C4B B1) and rules_purpose_check.py read. DSH has no hook before a tool call: dsh_guard.py stops (exit 2) with --mode block or while the pause flag exists, prints REMIND (exit 1) otherwise, and dsh_audit.py guard reports the same calls after the fact.",
+  "rules": [
+    {
+      "id": "DSH_GIT_DISCARD",
+      "layer": "dsh",
+      "source": "docs/08_safety_rules.md#git",
+      "sentence": "未 commit 的工作不丟掉：git reset --hard、git clean（-n／--dry-run 以外）、裸 git stash 和沒有 -m 的 git stash push，dsh_guard 判為 DSH_GIT_DISCARD；--mode block 時擋下（exit 2）",
+      "form": "block",
+      "enforced_by": [
+        "adapters/deepseek/dsh_guard.py:git_rule",
+        "adapters/deepseek/dsh_guard.py:builtin_hits",
+        "test_c4v_dsh_rule_ids",
+        "test_c4s_dsh_block_rows_registered"
+      ],
+      "added": "5.0.0",
+      "ki": "KI-192"
+    },
+    {
+      "id": "DSH_GIT_DELETE_REF",
+      "layer": "dsh",
+      "source": "docs/08_safety_rules.md#git",
+      "sentence": "沒有 PO 核准不刪 worktree、分支、tag：git worktree remove／prune、git branch -d／-D／--delete、git tag -d／--delete，dsh_guard 判為 DSH_GIT_DELETE_REF；--mode block 時擋下（exit 2）",
+      "form": "block",
+      "enforced_by": [
+        "adapters/deepseek/dsh_guard.py:git_rule",
+        "adapters/deepseek/dsh_guard.py:builtin_hits",
+        "test_c4v_dsh_rule_ids",
+        "test_c4s_dsh_block_rows_registered"
+      ],
+      "added": "5.0.0",
+      "ki": "KI-192"
+    },
+    {
+      "id": "DSH_KILL_BY_NAME",
+      "layer": "dsh",
+      "source": "docs/08_safety_rules.md#檔案、磁碟與程序",
+      "sentence": "不依名稱結束程序：taskkill /IM、Stop-Process -Name、pkill、killall，dsh_guard 判為 DSH_KILL_BY_NAME；只停自己的 PID；--mode block 時擋下（exit 2）",
+      "form": "block",
+      "enforced_by": [
+        "adapters/deepseek/dsh_guard.py:builtin_hits",
+        "test_c4v_dsh_rule_ids",
+        "test_c4s_dsh_block_rows_registered"
+      ],
+      "added": "5.0.0",
+      "ki": "KI-192"
+    }
+  ]
+}

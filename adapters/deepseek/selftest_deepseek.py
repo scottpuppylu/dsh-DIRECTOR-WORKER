@@ -2605,6 +2605,51 @@ def test_c4v_dsh_variant_json_a2_a5_a7(tmp):
             and all(isinstance(f, str) and f.strip() for f in files), f"c4v a7: rule_files {files!r}")
 
 
+def test_c4s_dsh_block_rows_registered(tmp):
+    """5.0.0 C4S (KI-192; base C4B B1, KI-259): the three dsh_guard stops are block rows of the dsh registry
+    adapters/deepseek/RULES_REGISTRY.json (DSH_GIT_DISCARD, DSH_GIT_DELETE_REF, DSH_KILL_BY_NAME), one row per id of the
+    dsh_guard.py BLOCK_RULES table VARIANT.json block_rule_modules names, and the base rules_registry.py check passes
+    with them (no RULE_NO_PURPOSE: it reads that table for the purpose, why not only remind, the exit and 3 or more
+    counter-examples). Two mutants in a copy of tools/ and adapters/deepseek/ must fail: a table entry left with 2
+    counter-examples, and a block row whose id is in no table."""
+    want = {"DSH_GIT_DISCARD", "DSH_GIT_DELETE_REF", "DSH_KILL_BY_NAME"}
+    path = HERE / "RULES_REGISTRY.json"
+    require(path.is_file(), "c4s rows: no adapters/deepseek/RULES_REGISTRY.json")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = {r.get("id"): r for r in data.get("rules", []) if isinstance(r, dict)}
+    blocks = {rid for rid, r in rows.items() if r.get("form") == "block"}
+    guard = load(HERE / "dsh_guard.py", "dsh_guard_c4s_rows")
+    table = {r["id"] for r in guard.BLOCK_RULES}
+    require(blocks == want == table, f"c4s rows: block rows {sorted(blocks)}, BLOCK_RULES {sorted(table)}")
+    for rid in sorted(want):
+        row = rows[rid]
+        require(row.get("layer") == "dsh" and str(row.get("source", "")).startswith("docs/08_safety_rules.md#")
+                and "adapters/deepseek/dsh_guard.py:builtin_hits" in row.get("enforced_by", [])
+                and "test_c4s_dsh_block_rows_registered" in row.get("enforced_by", []), f"c4s rows: {rid} row {row}")
+    base_rows = len(json.loads((BASE_TOOLS / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"])
+    got, out = run(BASE_TOOLS / "rules_registry.py", "check", "--repo", REPO)
+    require(got == 0 and f"RULES_REGISTRY: PASS rows={base_rows + len(rows)} problems=0" in out
+            and "RULE_NO_PURPOSE" not in out, f"c4s rows: rules_registry exit {got}: {tail(out)}")
+    copy = tmp / "repo"
+    shutil.copytree(BASE_TOOLS, copy / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(HERE, copy / "adapters" / "deepseek", ignore=shutil.ignore_patterns("__pycache__", "fixtures"))
+    mutant = copy / "adapters" / "deepseek" / "dsh_guard.py"
+    text = mutant.read_text(encoding="utf-8")
+    whole = '"negatives": ["Stop-Process -Id 4242", "taskkill /PID 4242", "kill 4242", "Get-Process -Name node"]'
+    require(whole in text, "c4s rows: the DSH_KILL_BY_NAME negatives moved; update the mutant")
+    write(mutant, text.replace(whole, '"negatives": ["Stop-Process -Id 4242", "taskkill /PID 4242"]'))
+    got, out = run(copy / "tools" / "rules_registry.py", "check", "--repo", copy)
+    require(got == 1 and any(l.startswith("RULE_NO_PURPOSE") and "DSH_KILL_BY_NAME" in l and "(has 2)" in l
+                             for l in out.splitlines()), f"c4s rows: 2 counter-examples not caught ({got}): {tail(out)}")
+    write(mutant, text)
+    registry = copy / "adapters" / "deepseek" / "RULES_REGISTRY.json"
+    write(registry, registry.read_text(encoding="utf-8").replace('"id": "DSH_GIT_DELETE_REF"', '"id": "DSH_NOT_A_TABLE_ID"'))
+    got, out = run(copy / "tools" / "rules_registry.py", "check", "--repo", copy)
+    require(got == 1 and any(l.startswith("RULE_NO_PURPOSE") and "DSH_NOT_A_TABLE_ID" in l and "no purpose table" in l
+                             for l in out.splitlines()), f"c4s rows: a row with no table not caught ({got}): {tail(out)}")
+    return f"{len(want)} block rows, rules_registry PASS rows={base_rows + len(rows)}; 2 mutants RULE_NO_PURPOSE"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2621,7 +2666,7 @@ def main(argv=None):
                                test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
                                test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
                                test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged,
-                               test_c4v_dsh_variant_json_a2_a5_a7]
+                               test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
