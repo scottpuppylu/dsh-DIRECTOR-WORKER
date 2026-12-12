@@ -2449,6 +2449,26 @@ def test_c4v_dsh_suite_hooks_from_base(tmp):
     require(got == (["fails: planted"], ["skips: planted skip"]), f"c4v dsh3: guarded gave {got}")
 
 
+def test_c4v_dsh_audit_base_encodable(tmp):
+    """5.0.0 C4V (DSH4, KI-257): dsh_audit makes DSH log text encodable with the base audit_log.encodable and marks a
+    changed line with audit_log.has_surrogate, not with a copy of its own; the results are the same as before (a lone
+    surrogate becomes U+FFFD, a pair is joined, two keys that meet both stay)."""
+    audit_mod = load(HERE / "dsh_audit.py", "dsh_audit_c4v")
+    base = audit_mod.audit
+    require(audit_mod.encodable is base.encodable, "c4v dsh4: dsh_audit.encodable is not audit_log.encodable")
+    require(audit_mod.replaced is base.has_surrogate, "c4v dsh4: dsh_audit.replaced is not audit_log.has_surrogate")
+    require(not any(line.startswith("def encodable(") or line.startswith("def replaced(")
+                    for line in (HERE / "dsh_audit.py").read_text(encoding="utf-8").splitlines()),
+            "c4v dsh4: dsh_audit.py still keeps its own encodable / replaced")
+    lone, pair = "a\ud83e", "🤔"
+    require(audit_mod.encodable(lone) == "a�" and audit_mod.encodable(pair) == "\U0001f914",
+            f"c4v dsh4: {audit_mod.encodable(lone)!r} {audit_mod.encodable(pair)!r}")
+    both = audit_mod.encodable({"k\ud83e": 1, "k�": 2, "ok": [lone]})
+    require(sorted(both.values(), key=str) == [1, 2, ["a�"]] and len(both) == 3, f"c4v dsh4: keys lost: {both!r}")
+    require(audit_mod.replaced([lone]) and audit_mod.replaced({lone: 1}) and not audit_mod.replaced(["a", {"b": 1}]),
+            "c4v dsh4: replaced does not see a lone surrogate (or sees one that is not there)")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2461,7 +2481,8 @@ def main(argv=None):
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
     everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording, test_ki_086_dsh_backup_variant_ignored, test_ki_038_dsh_topup_is_decision, test_ki_062_dsh_git_sealed,
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
-                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes, test_c4v_dsh_suite_hooks_from_base]
+                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes, test_c4v_dsh_suite_hooks_from_base,
+                               test_c4v_dsh_audit_base_encodable]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

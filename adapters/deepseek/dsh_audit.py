@@ -179,46 +179,13 @@ def text_of(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
-def encodable(value):
-    """3.0.0-ds.8 (review P1-2): VALUE with every string made encodable as UTF-8. A DSH log keeps a cut emoji as a lone
-    surrogate (\\ud83e); the base audit_log hashes text.encode("utf-8"), which refuses it. A lone surrogate becomes
-    U+FFFD, a surrogate pair is joined into its character, any other text is returned as it is (dict keys too)."""
-    if isinstance(value, str):
-        try:
-            value.encode("utf-8")
-            return value
-        except UnicodeEncodeError:
-            return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-    if isinstance(value, dict):
-        # 5.0.0 KI-123 (P2-c): keys that differ only in a lone surrogate (or from a key that already holds U+FFFD)
-        # all stay: a changed key that is taken gets one more U+FFFD; no value is lost
-        out = {key: encodable(item) for key, item in value.items() if not replaced(key)}
-        for key, item in value.items():
-            if replaced(key):
-                new = encodable(key)
-                while new in out:
-                    new += "�"
-                out[new] = encodable(item)
-        return out
-    if isinstance(value, (list, tuple)):
-        return [encodable(item) for item in value]
-    return value
-
-
-def replaced(value):
-    """5.0.0 KI-123 (P2-c): whether encodable(value) changes any text (a key or a string holds a lone surrogate). Such a
-    line is marked text_replaced: true, so a reader knows its hashes are of the U+FFFD text, not of the log's bytes."""
-    if isinstance(value, str):
-        try:
-            value.encode("utf-8")
-            return False
-        except UnicodeEncodeError:
-            return True
-    if isinstance(value, dict):
-        return any(replaced(key) or replaced(item) for key, item in value.items())
-    if isinstance(value, (list, tuple)):
-        return any(replaced(item) for item in value)
-    return False
+# 3.0.0-ds.8 (review P1-2): a DSH log keeps a cut emoji as a lone surrogate (\\ud83e), which the audit hash
+# (text.encode("utf-8")) refuses, so every text is made encodable first: a lone surrogate becomes U+FFFD, a surrogate
+# pair is joined, dict keys too, and no value is lost when two keys meet (5.0.0 KI-123, P2-c). A line where that changed
+# any text is marked text_replaced: true. 5.0.0 C4V (DSH4, KI-257): the base audit_log does both (encodable,
+# has_surrogate), so this file calls it instead of keeping its own copy.
+encodable = audit.encodable
+replaced = audit.has_surrogate
 
 
 def parse_arguments(value):
