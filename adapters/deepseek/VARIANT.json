@@ -1,5 +1,9 @@
 {
   "default_strength": "light",
   "rules_section": "adapters/deepseek/AGENTS_PROJECT_SECTION.md",
-  "_why": "SPEC_VARIANTS_300 dsh: default strength light, hard lines always on (base B15); the DW section DSH loads from the project AGENTS.md on every turn counts in the 24 KB chain (base B19)"
+  "_why": "SPEC_VARIANTS_300 dsh: default strength light, hard lines always on (base B15); the DW section DSH loads from the project AGENTS.md on every turn counts in the 24 KB chain (base B19)",
+  "block_rule_modules": [
+    "adapters/deepseek/dsh_guard.py"
+  ],
+  "_why_block_rule_modules": "5.0.0 C4V A1 (KI-251): dsh_guard.py BLOCK_RULES (DSH_GIT_DISCARD, DSH_GIT_DELETE_REF, DSH_KILL_BY_NAME) with purpose / why_not_remind / exit / negatives and false_block_probe; the base rules_purpose_check.py reads them. DSH has no hook, so these rules are checked after the fact by dsh_audit.py guard, not blocked live"
 }

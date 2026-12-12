@@ -10,6 +10,7 @@ Last line `SELFTEST_DEEPSEEK: PASS|FAIL tests=n pass=n fail=n skip=n` (`SELFTEST
 exit 0 only when nothing failed. Standard library only, Python 3.9 or later.
 """
 import argparse
+import ast
 import contextlib
 import datetime
 import importlib.util
@@ -2497,6 +2498,39 @@ def test_c4v_dsh_audit_base_encodable(tmp):
             "c4v dsh4: replaced does not see a lone surrogate (or sees one that is not there)")
 
 
+def test_c4v_dsh_rule_ids(tmp):
+    """5.0.0 C4V (DSH6, KI-192; A1, KI-251): the built-in DSH stops have DSH_ ids (DSH_GIT_DISCARD, DSH_GIT_DELETE_REF,
+    DSH_KILL_BY_NAME), not the base G-numbers G03 / G04 / G12 they borrowed (the base has no G03 / G04, and its G12 is
+    another rule), so the base rules_registry.py check finds no RULE_ID_COLLISION / RULE_ID_PREFIX. Each id is in the
+    BLOCK_RULES table VARIANT.json block_rule_modules names, and rules_purpose_check.py runs its negatives through
+    false_block_probe; the probe must stop a real positive too, else it would pass anything."""
+    guard = load(HERE / "dsh_guard.py", "dsh_guard_c4v_ids")
+    want = {"DSH_GIT_DISCARD", "DSH_GIT_DELETE_REF", "DSH_KILL_BY_NAME"}
+    require({r["id"] for r in guard.BLOCK_RULES} == want, f"c4v ids: BLOCK_RULES ids {[r['id'] for r in guard.BLOCK_RULES]}")
+    for line, rule in (("git reset --hard", "DSH_GIT_DISCARD"), ("git clean -fd", "DSH_GIT_DISCARD"),
+                       ("git branch -D old", "DSH_GIT_DELETE_REF"), ("git worktree remove w", "DSH_GIT_DELETE_REF"),
+                       ("taskkill /IM node.exe", "DSH_KILL_BY_NAME"), ("pkill node", "DSH_KILL_BY_NAME")):
+        ids = [hit[1] for hit in guard.builtin_hits(guard.simple_commands(line))]
+        require(ids == [rule], f"c4v ids: {line!r} gave {ids}, want [{rule}]")
+        require(guard.false_block_probe(rule, line), f"c4v ids: false_block_probe does not stop the positive {line!r}")
+    for path in sorted(HERE.glob("*.py")):
+        if path.name.startswith("selftest"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        borrowed = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                           and re.fullmatch(r"G\d+", n.value)})
+        require(not borrowed, f"c4v ids: {path.name} still uses base G-numbers {borrowed}")
+    variant = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    require("adapters/deepseek/dsh_guard.py" in (variant.get("block_rule_modules") or []),
+            f"c4v ids: VARIANT.json block_rule_modules {variant.get('block_rule_modules')!r} lacks dsh_guard.py")
+    got, out = run(BASE_TOOLS / "rules_purpose_check.py", "check", "--tools-dir", BASE_TOOLS)
+    require(got == 0 and not out.strip(), f"c4v ids: rules_purpose_check exit {got}: {tail(out)}")
+    got, out = run(BASE_TOOLS / "rules_registry.py", "check", "--repo", REPO)
+    clash = [l for l in out.splitlines() if l.startswith(("RULE_ID_COLLISION", "RULE_ID_PREFIX")) and "deepseek" in l]
+    require(not clash, f"c4v ids: rules_registry still reports {clash}")
+    require(got == 0 and "RULES_REGISTRY: PASS" in out, f"c4v ids: rules_registry exit {got}: {tail(out)}")
+
+
 def test_ki_194_dsh_relaxed_to_hints(tmp):
     """5.0.0 C4V (DSH5, KI-194, PLAN 14 (2)): the DSH rules the director meets while thinking only guard dangerous acts,
     as in the base (C3L7). In DSH_OPERATIONS the question count of a PO question (一題到三題) and the content of a
@@ -2533,7 +2567,7 @@ def main(argv=None):
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
                                test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes,
                                test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
-                               test_c4v_dsh_audit_base_encodable,
+                               test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
                                test_ki_194_dsh_relaxed_to_hints]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:

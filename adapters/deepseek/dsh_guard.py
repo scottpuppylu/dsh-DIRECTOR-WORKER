@@ -84,22 +84,55 @@ def git_rule(args):
         return None
     sub, rest = args[i], args[i + 1:]
     if sub == "reset" and "--hard" in rest:
-        return "G03", "git reset --hard is forbidden (docs/08); use a WIP commit or git restore on named files"
+        return "DSH_GIT_DISCARD", "git reset --hard is forbidden (docs/08); use a WIP commit or git restore on named files"
     if sub == "clean" and not {"-n", "--dry-run"} & set(rest):
-        return "G03", "git clean is forbidden (docs/08)"
+        return "DSH_GIT_DISCARD", "git clean is forbidden (docs/08)"
     if sub == "stash":
         action = rest[0] if rest else ""
         if action in ("", "pop", "drop", "clear", "save") or action.startswith("-"):
-            return "G03", "bare git stash is forbidden (docs/08); use git stash push -u -m MARK and git stash apply SHA"
+            return "DSH_GIT_DISCARD", "bare git stash is forbidden (docs/08); use git stash push -u -m MARK and git stash apply SHA"
         if action == "push" and not any(a in ("-m", "--message") or a.startswith("--message=") for a in rest):
-            return "G03", "git stash push needs -m UNIQUE_MARK (docs/08)"
+            return "DSH_GIT_DISCARD", "git stash push needs -m UNIQUE_MARK (docs/08)"
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
-        return "G04", "deleting a worktree needs the PO's approval (docs/08)"
+        return "DSH_GIT_DELETE_REF", "deleting a worktree needs the PO's approval (docs/08)"
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
-        return "G04", "deleting a branch needs the PO's approval (docs/08)"
+        return "DSH_GIT_DELETE_REF", "deleting a branch needs the PO's approval (docs/08)"
     if sub == "tag" and {"-d", "--delete"} & set(rest):
-        return "G04", "deleting a tag needs the PO's approval (docs/08)"
+        return "DSH_GIT_DELETE_REF", "deleting a tag needs the PO's approval (docs/08)"
     return None
+
+
+# 5.0.0 C4V (DSH6, KI-192): the built-in rules have their own DSH_ ids. They were G03 / G04 / G12, G-numbers that
+# belong to the base (tools/RULE_IDS.json): the base defines no G03 / G04, and its G12 is another rule (no work order
+# formats or wipes a disk), so a reader of a DSH block took the base rule's reason. A1 (KI-251): the table below is
+# what rules_purpose_check.py reads for them (VARIANT.json block_rule_modules): why each one stops, why a reminder is
+# not enough, the allowed way, and calls that must pass (false_block_probe runs each through builtin_hits).
+BLOCK_RULES = [
+    {"id": "DSH_GIT_DISCARD",
+     "purpose": "work that is not committed is not thrown away (git reset --hard, git clean, a bare git stash)",
+     "why_not_remind": "the lost changes cannot be brought back, so a reminder read after the run is too late",
+     "exit": "commit a WIP first, or git restore the named files; git stash push -u -m MARK keeps it findable",
+     "negatives": ["git reset --soft HEAD~1", "git clean -n", "git stash push -u -m WIP-1", "git status",
+                   "git restore docs/a.md"]},
+    {"id": "DSH_GIT_DELETE_REF",
+     "purpose": "a worktree, branch or tag is not deleted without the PO (docs/08)",
+     "why_not_remind": "a deleted branch or worktree takes work other sessions still use; the PO decides that",
+     "exit": "ask the PO first; with the PO's yes the Director runs it by hand outside the hook (docs/08)",
+     "negatives": ["git branch -a", "git tag --list", "git worktree list", "git branch new-topic"]},
+    {"id": "DSH_KILL_BY_NAME",
+     "purpose": "processes are not ended by name (taskkill /IM, Stop-Process -Name, pkill, killall)",
+     "why_not_remind": "a name matches other sessions' and the user's processes too; they end with no warning",
+     "exit": "end your own process by its id: Stop-Process -Id N, taskkill /PID N, kill N",
+     "negatives": ["Stop-Process -Id 4242", "taskkill /PID 4242", "kill 4242", "Get-Process -Name node"]},
+]
+
+
+def false_block_probe(rule_id, negative):
+    """5.0.0 C4V (A1, KI-251): whether the built-in rule RULE_ID stops the command line NEGATIVE (bash, or PowerShell
+    for a line that starts with a PowerShell verb); rules_purpose_check.py needs every negative to pass."""
+    text = negative if isinstance(negative, str) else " ".join(map(str, negative))
+    shell = "powershell" if text.split(" ", 1)[0].lower() in ("stop-process", "get-process") else "bash"
+    return any(hit[1] == rule_id for hit in builtin_hits(simple_commands(text, shell)))
 
 
 def builtin_hits(commands):
@@ -111,7 +144,7 @@ def builtin_hits(commands):
             if found:
                 hits.append(("deny", found[0], "git", found[1]))
         elif hook_guard().kills_by_name(name, rest):
-            hits.append(("deny", "G12", "process",
+            hits.append(("deny", "DSH_KILL_BY_NAME", "process",
                          "ending processes by name is forbidden (docs/08); stop your own PID with Stop-Process -Id N"))
     return hits
 
