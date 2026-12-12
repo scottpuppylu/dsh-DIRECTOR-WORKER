@@ -2713,6 +2713,54 @@ def test_c4s2_dsh_release_keys(tmp):
     return f"RELEASE_KEYS = release.py DEFAULTS ({len(release.DEFAULTS)} keys); wrong types and an unknown key refused"
 
 
+def test_c4s2b_dsh_config_keys_from_base(tmp):
+    """5.0.0 C4S-2b (base KI-275): the keys dsh_setup_check knows are its own CONFIG_KEYS plus the base
+    tools/setup_check.py CONFIG_KEYS, read from that file when the check runs (no hand copy to fall behind). The base
+    tools in this tree read guard_only / resume_max_bytes (setup_project_settings), order_limits / protected_tests
+    (safety_gate, via gate_check / scope_check) and plan_table (plan_rows_check, stop_gate), so a config with them gets
+    no "keys no tool reads" note; a typo still does. order_limits / protected_tests alone run the base safety_gate rule
+    (as the base setup_check does), so a wrong order_limits is a problem. A copy of the tool beside a stub base
+    setup_check.py takes a new base key at once; with no base setup_check.py the check still runs and says why base
+    keys may be noted."""
+    base = load(BASE_TOOLS / "setup_check.py", "setup_check_c4s2b")
+    own = load(HERE / "dsh_setup_check.py", "dsh_setup_check_c4s2b")
+    good = {"schema_version": 1, "order_limits": {"max_files_per_order": 5}, "protected_tests": ["tests/*"],
+            "plan_table": "PLAN.md", "guard_only": ["R1"]}
+    notes = []
+    found = own.shadow_config(json.dumps(good), notes)
+    require(found == [], f"c4s2b keys: the base keys are refused: {found}")
+    require(not any("keys no tool reads" in n for n in notes), f"c4s2b keys: base keys noted as unread: {notes}")
+    every = dict.fromkeys(base.CONFIG_KEYS)
+    every["schema_version"] = 1
+    notes = []
+    own.shadow_config(json.dumps(every), notes)
+    require(not any("keys no tool reads" in n for n in notes), f"c4s2b keys: a base CONFIG_KEYS key noted: {notes}")
+    notes = []
+    own.shadow_config(json.dumps({"schema_version": 1, "plan_tabel": "PLAN.md"}), notes)
+    require(any("keys no tool reads: plan_tabel" in n for n in notes), f"c4s2b keys: a typo not reported: {notes}")
+    found = own.shadow_config(json.dumps({"schema_version": 1, "order_limits": "x"}), [])
+    require(any("order_limits" in p for p in found), f"c4s2b keys: a wrong order_limits is not a problem: {found}")
+    tree = tmp / "c4s2b"
+    (tree / "adapters" / "deepseek").mkdir(parents=True)
+    (tree / "tools").mkdir()
+    copy = tree / "adapters" / "deepseek" / "dsh_setup_check.py"
+    copy.write_bytes((HERE / "dsh_setup_check.py").read_bytes())
+    stub = tree / "tools" / "setup_check.py"
+    stub.write_text('CONFIG_KEYS = ("brand_new_key",)\n', encoding="utf-8")
+    text = json.dumps({"schema_version": 1, "brand_new_key": 1, "brand_nwe_key": 1})
+    notes = []
+    load(copy, "dsh_setup_check_c4s2b_stub").shadow_config(text, notes)
+    unread = [n for n in notes if "keys no tool reads" in n]
+    named = unread[0].split("reads: ", 1)[1].rsplit(" (", 1)[0].split(", ") if len(unread) == 1 else unread
+    require(named == ["brand_nwe_key"], f"c4s2b keys: the base list is not read: {notes}")
+    stub.unlink()
+    notes = []
+    load(copy, "dsh_setup_check_c4s2b_none").shadow_config(text, notes)
+    require(any("setup_check.py" in n for n in notes), f"c4s2b keys: no base setup_check.py and no word: {notes}")
+    return (f"known keys = dsh CONFIG_KEYS + base CONFIG_KEYS ({len(base.CONFIG_KEYS)}) read from the file; "
+            "typo noted; order_limits checked")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2730,7 +2778,8 @@ def main(argv=None):
                                test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
                                test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged,
                                test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered,
-                               test_c4s_dsh_config_keys, test_c4s2_dsh_release_keys]
+                               test_c4s_dsh_config_keys, test_c4s2_dsh_release_keys,
+                               test_c4s2b_dsh_config_keys_from_base]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

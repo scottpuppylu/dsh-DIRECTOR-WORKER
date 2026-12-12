@@ -42,9 +42,12 @@ Each argument is a DIRECTOR folder (or its DIRECTOR_STATE.md). It checks:
     (release.py refuses an unknown release key, so it is a problem here too)
   - 2.3.0-ds.5 (upstream 2.3.0): verdict_self_check "warn" or "fail" (gate_check --verdict's self-check line)
   - 3.0.0-ds.8: strength and safety are checked by the base tools/safety_gate.py (from_data, the rule the base
-    setup_check uses since 3.0.0 D1); no CLI is looked up and no install entry is asked for. The ds.4 / ds.5 keys
-    order_limits, protected_tests and the old "sdd" block are no longer read by any tool (the base did not port
-    them, safety_gate.py docstring), so they are notes like any other key no tool reads
+    setup_check uses since 3.0.0 D1); no CLI is looked up and no install entry is asked for. The old "sdd" block is
+    not read by any tool, so it is a note like any other key no tool reads
+  - 5.0.0 C4S-2b (base KI-275): a key is "read by a tool" when it is a DSH key above or one of the base
+    tools/setup_check.py CONFIG_KEYS (the keys the base tools in this tree read: order_limits / protected_tests by
+    safety_gate, guard_only / resume_max_bytes by setup_project_settings, plan_table by plan_rows_check, ...), taken
+    from that file when the check runs; order_limits / protected_tests alone run safety_gate.from_data too
 
 Prints OK / FAIL per DIRECTOR with one "  - problem" line each, "  ~ shadow: ..." and "  ~ note" lines, then
   DSH_SETUP_CHECK: PASS|FAIL dirs=n problems=n
@@ -279,6 +282,18 @@ def neighbour(name):
     return module
 
 
+def base_config_keys(notes):
+    """5.0.0 C4S-2b (base KI-275): the director_work.json keys the base tools in this tree read, i.e. CONFIG_KEYS of
+    the base tools/setup_check.py, taken from that file when the check runs. dsh keeps no copy that could fall behind
+    (the base selftest keeps that list complete against the tools). No base setup_check.py beside this tool: () and
+    a note saying why base keys may be noted as unread."""
+    if not tool_file("setup_check.py").is_file():
+        notes.append("director_work.json: the base tools/setup_check.py is not beside this tool, so keys only the "
+                     "base tools read are noted below too")
+        return ()
+    return tuple(neighbour("setup_check").CONFIG_KEYS)
+
+
 def shadow_resume_size(path, notes):
     """2.2.2-ds.3: RESUME_STATE.md over resume.max_bytes / max_line_bytes (gate_check's rule, limits from the
     director_work.json beside it, else 20480 / 4096)."""
@@ -301,7 +316,9 @@ def config_blocks(data, notes):
             odd = sorted(k for k in data["resume"] if k not in RESUME_CONFIG_KEYS and not k.startswith("_"))
             if odd:
                 notes.append(f"director_work.json: resume keys no tool reads: {', '.join(odd)} (a typo?)")
-    if "strength" in data or "safety" in data:  # 3.0.0-ds.8: the base rule (setup_check 3.0.0 D1, safety_gate.from_data)
+    if any(key in data for key in ("strength", "safety", "order_limits", "protected_tests")):  # 3.0.0-ds.8: the base
+        # rule (setup_check 3.0.0 D1, safety_gate.from_data); 5.0.0 C4S-2b: order_limits / protected_tests on their own
+        # too, as the base setup_check does since KI-275 (scope_check reads them at every strength)
         for message in neighbour("safety_gate").from_data(data)[1]:
             say(message)
     if "base_ref" in data:
@@ -389,6 +406,9 @@ def shadow_config(text, notes):
         notes.append(f"director_work.json: Claude-only keys dshdw does not read: {', '.join(skipped)}")
     unknown = sorted(key for key in data if key not in CONFIG_KEYS + CLAUDE_ONLY_KEYS
                      and not key.startswith("_"))
+    if unknown:  # 5.0.0 C4S-2b: less the keys the base tools read (base setup_check.CONFIG_KEYS, read now)
+        base_keys = base_config_keys(notes)
+        unknown = [key for key in unknown if key not in base_keys]
     if unknown:
         notes.append(f"director_work.json: keys no tool reads: {', '.join(unknown)} (a typo?)")
     return problems
