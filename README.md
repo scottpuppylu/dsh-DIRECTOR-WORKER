@@ -32,15 +32,15 @@
 
 ## 所屬系列
 
-基板 `4.0.1`（`BASE_VERSION`），凍結在 `6ed4b2d`（`v4.0.1`）。
+基板 `5.0.0`（`BASE_VERSION`），凍結在標籤 `v5.0.0`。
 
 | 名稱 | repo | 版號 |
 |---|---|---|
-| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `4.0.1` |
-| cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `4.0.1+cld.4` |
-| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `4.0.1+ds.10` |
-| cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `4.0.1+cdx.16` |
-| agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `4.0.1+agy.9` |
+| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `5.0.0` |
+| cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `5.0.0+cld.5` |
+| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `5.0.0+ds.11` |
+| cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `5.0.0+cdx.17` |
+| agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `5.0.0+agy.10` |
 
 ## 在 DSH 上（和 BOOTSTRAP 不同的地方）
 

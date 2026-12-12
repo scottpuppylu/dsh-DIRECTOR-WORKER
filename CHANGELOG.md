@@ -4,11 +4,11 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
-### 5.0.0 — C4V、C4S V-dsh（未發版）
+## 5.0.0+ds.11 — 2026-12-13
 
-`+ds.N` 版號在發版時才定；`VERSION` 仍是 4.0.1+ds.10。這一段先用 `###`：`ds_version.py check` 要求第一個 `## ` 標題就是 `VERSION`。發版時改成 `## 5.0.0+ds.<N>`，裡面的小標也跟著升一級。
+跟上基板 DIRECTOR-WORK 5.0.0（標籤 `v5.0.0`）。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.0 段；這裡只寫 dsh 自己的部分。
 
-#### 跟上基板
+### 跟上基板
 
 - 合入 5.0.0 整合基板 `v410-b3w` `4144630`（第 3 批 L1～L7、C3W、C3L5B）：基板檔逐位元組帶進來，`CHANGELOG-upstream.md` 換成該 commit 的基板 CHANGELOG，`base_sync_check` PASS。
 - 覆寫從 5 個減成 4 個：`tools/selftest.py` 回到基板原檔。README 裡 dsh 自己的三句話登記在 `adapters/deepseek/VARIANT.json` 的 `readme_words`，基板測試自己換句檢查（DSH2，KI-255）。
@@ -18,7 +18,7 @@
 - 再跟上基板 v410-b3w `a9fb599`（C4 全套測試：`quota_report.py --help` 在非 UTF-8 主控台可用、`hook_guard.py` 決定 JSON 只在一處寫、R-05 文件檢查跟上 KI-162 字句），三個工具檔逐位元組照抄。
 - C4S（KI-264）：受影響的基板測試改用基板自己的 `tools/selftest.py --only 名稱,名稱` 跑。C4V 時基板還沒有 `--only`，dsh 線另寫了逐組載入的小程式（放在 repo 外），現在不再用。`VARIANT_SYNC.md` 和 `selftest_deepseek.py` 開頭說明補上 `--only` 用法。
 
-#### 新增
+### 新增
 
 - KI-250（DSH1）：README 從 7,403 B 縮到 6,454 B（CRLF）。內容不變，只是系列表、檔案地圖、〈拿掉〉寫得更短。上限仍是 24,576 B，沒有調高。小白必讀鏈的餘量從 1,283 B 回到 2,232 B，一般模式是 3,779 B（都要 ≥ 2,048 B）。新測試 `test_ki_250_dsh_must_read_chain` 兩種模式都量，也驗證多塞內容會被擋。
 - KI-161 ④：DSH 沒有 PostToolUse hook。改由 `dsh_audit.py build` 重建時，在每個成功寫入專案規則檔（`AGENTS.md`、`CLAUDE.md`…）的呼叫後面補一行基板格式的 `kind=rule_change`：欄位由基板 `rule_change.user_rule_edit` 產生，只記雜湊、不存內容。
@@ -27,14 +27,14 @@
 - C4S（基板 KI-273）：`VARIANT.json` 加 `config_keys: ["loop_guard"]`。頂層 `loop_guard` 是 dsh 自己讀的 director_work.json key（`dsh_setup_check` 用 `dsh_audit.loop_config` 檢查），基板 `setup_check` 不認得，以前會印「keys no tool reads」。其餘 dsh 讀的 key 基板都認得。新測試 `test_c4s_dsh_config_keys` 比對兩邊清單，並驗打錯字的 key 仍會被提醒。C4S-2（基板 KI-275）：基板現在也認得頂層 `loop_guard`，但當成 true/false；dsh 的 `loop_guard` 是設定物件，所以宣告照舊保留，基板才把型別檢查交給 dsh。`test_c4s_dsh_config_keys` 改成比對「基板不認得的 key」加上「基板也讀、但 dsh 的值基板會拒絕的 key」，並驗基板不報 dsh 的 `loop_guard` 物件、`dsh_setup_check` 仍檢查它。`dsh_setup_check.RELEASE_KEYS` 補上 `director`、`ledger`、`decisions`、`ledger_repos`、`ledger_registry`（`release_ds.py` 把 `--config` 交給基板 `release.py`，它的 `DEFAULTS` 會讀這 5 個 key，其他 key 會拒絕），`decisions`、`ledger_repos` 的型別照基板規則檢查；新測試 `test_c4s2_dsh_release_keys`。C4S-2b：`dsh_setup_check` 不再手抄基板的 key 清單；「keys no tool reads」提示改成檢查時從同樹基板 `tools/setup_check.py` 讀 `CONFIG_KEYS` 扣掉（原本 `order_limits`、`protected_tests`、`plan_table`、`guard_only` 等 16 個基板工具會讀的 key 被誤報；打錯字的 key 照樣提示；旁邊沒有基板 `setup_check.py` 時會說明原因）。只寫 `order_limits` / `protected_tests` 也照基板規則跑 `safety_gate.from_data`。舊說明「`order_limits`、`protected_tests` 沒有工具讀」已更正。新測試 `test_c4s2b_dsh_config_keys_from_base`。
 - `selftest_deepseek.py` 加 7 個測試：`test_ki_250_dsh_must_read_chain`、`test_c4v_dsh_suite_hooks_from_base`、`test_c4v_dsh_audit_base_encodable`、`test_c4v_dsh_rule_ids`、`test_ki_194_dsh_relaxed_to_hints`、`test_ki_161_dsh_rule_file_edit_logged`、`test_c4v_dsh_variant_json_a2_a5_a7`。
 
-#### 行為改變
+### 行為改變
 
 - 行為改變（DSH6，KI-192）：`dsh_guard.py` 原本的三條規則 `G03`、`G04`、`G12` 跟基板的 G 編號撞號，改名為 `DSH_GIT_DISCARD`、`DSH_GIT_DELETE_REF`、`DSH_KILL_BY_NAME`。每條都寫明目的、為什麼提醒不夠、合法出口和 3 個以上不該擋的例子，另加 `false_block_probe`。擋下訊息和稽核行改印新代號；`rules_registry.py check` 不再報 RULE_ID_COLLISION。
 - 行為改變（DSH5，KI-194）：`DSH_OPERATIONS.md` 的「一次一題到三題」和開 worker 提示的內容寫法，從規定改成「建議」，看工作調整。有依賴的步驟仍照順序做；`dsh_dispatch` 的 BRIEF 必填欄位和提示裡的限制照舊是規定。
 - 行為改變（KI-161）：`dsh_audit.py build` 重建的稽核檔可能多出 `rule_change` 行；摘要的 `tools` 計數不含這種行。
 - DSH3、DSH4（KI-257）：`selftest_deepseek.py` 的 Skip／require／guarded 改用基板 `_runtime.suite_hooks`；`dsh_audit` 的 `encodable`／`replaced` 改用基板 `audit_log.encodable`／`has_surrogate`。兩處都刪掉自己那份，行為不變。
 
-#### 不另做的項目
+### 不另做的項目
 
 - A3：`runtime.stop_gate.wake_os` 不設 `open`。`dsh_wake.py` 已會在 `WAKE_AT` 開 DSH，兩個都設會在同一分鐘各開一次；`adapters/deepseek/README.md` 有寫。
 - A4、A6、A8、A10 不適用：
@@ -45,6 +45,25 @@
 - KI-178 不適用：DSH 沒有開新 session 或跨 session 傳訊的工具，基板 `transcript_reader` 也讀不了 DSH 的紀錄。
 
 對齊初衷：使用者只在對話裡說話，其餘由總監做完。擋下的只有危險動作，其他都是提醒。
+
+### 從 4.x 升級
+
+- 先照基板 5.0.0 的「從 4.x 升級」做（`CHANGELOG-upstream.md` 的 5.0.0 段），再做下面變體自己的步驟。
+- 重跑一次 `install_deepseek.py`（先不加 `--execute` 看計畫，再加 `--execute`），再跑 `install_deepseek.py check`。
+- 比對擋下訊息或稽核行的腳本：規則代號改了，`G03` → `DSH_GIT_DISCARD`，`G04` → `DSH_GIT_DELETE_REF`，`G12` → `DSH_KILL_BY_NAME`。判斷本身不變。
+
+### 延後
+
+- 沒有（已知問題總表沒有未結的列）。
+
+### 經決定延後或不做（總表已關閉）
+
+5.0.0 發版時，已知問題總表 278 列中 271 列已完成並附修前失敗、修後通過的證據；下面 7 列依決定表延後或不做，在總表裡已關閉：
+
+- KI-027（P0，延到下一版）：cdx 在真實 Codex Desktop 上的實測還沒做（hook 自動信任、真實對話、Stop hook 路徑、hook 逾時加長後要不要重新信任、workspace-write 沙箱會不會擋寫設定）。目前只用合成輸入驗過。
+- KI-149、KI-150、KI-151（P2，延到下一版）：一個使用中的專案同步 4.0.x 的剩餘工作：一份提案和 BRIEF 定稿、容器登入與小工單實測、一條被引用規則的出處補寫和它的回歸測試。
+- KI-278（P2，延到 5.0.x）：實跑發現三處說明不足：`stop_gate wake --write` 會直接建立作業系統排程，指令旁沒寫明；手動刪掉 `.dw_state/wake_os.json` 後要重跑才恢復狀態；cld 的 brief 沒經過 spec_gate 時顯示 UNVERIFIED，但沒寫下一步。三項都不影響安全。
+- KI-131、KI-144（P2，不做）：`trace_report --impact` 和 OTel gen_ai 欄位，評估後決定不做。
 
 ## 4.0.1+ds.10 — 2026-12-05
 
