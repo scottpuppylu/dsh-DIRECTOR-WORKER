@@ -2652,24 +2652,65 @@ def test_c4s_dsh_block_rows_registered(tmp):
 
 
 def test_c4s_dsh_config_keys(tmp):
-    """5.0.0 C4S (base KI-273): the director_work.json keys the dsh tools read and the base setup_check does not know
-    (dsh_setup_check.CONFIG_KEYS minus the base CONFIG_KEYS: the top-level loop_guard object) are declared in
-    VARIANT.json config_keys, no more and no less, so the base setup_check (and guard_check's setup item) does not
-    report them as keys no tool reads; a misspelt key is still reported."""
+    """5.0.0 C4S (base KI-273, KI-275): the director_work.json keys the dsh tools type themselves are declared in
+    VARIANT.json config_keys, no more and no less: the keys dsh_setup_check.CONFIG_KEYS reads that the base CONFIG_KEYS
+    does not know, plus the keys both read where the dsh value is one the base would refuse (KI-275 made the top-level
+    loop_guard a base true/false; in dsh it is the dsh_audit loops settings object). Declared, the base setup_check (and
+    guard_check's setup item) neither reports them as keys no tool reads nor types them; dsh_setup_check still does; a
+    misspelt key is still reported."""
     base = load(BASE_TOOLS / "setup_check.py", "setup_check_c4s_keys")
     own = load(HERE / "dsh_setup_check.py", "dsh_setup_check_c4s_keys")
-    want = sorted(set(own.CONFIG_KEYS) - set(base.CONFIG_KEYS))
+    dsh_shape = {"loop_guard": {"window": 8}}  # the dsh value of each key the base also reads but types otherwise
+    for key, value in dsh_shape.items():
+        found = own.shadow_config(json.dumps({"schema_version": 1, key: value}), [])
+        require(found == [], f"c4s keys: dsh_setup_check refuses its own {key} value: {found}")
+    declared_by_file = base.variant_config_keys
+    try:
+        base.variant_config_keys = lambda notes: set()  # the base as if no variant declared a key
+        retyped = {key for key, value in dsh_shape.items() if key in base.CONFIG_KEYS
+                   and any(key in p for p in base.check_config(json.dumps({"schema_version": 1, key: value}), []))}
+    finally:
+        base.variant_config_keys = declared_by_file
+    want = sorted((set(own.CONFIG_KEYS) - set(base.CONFIG_KEYS)) | retyped)
     declared = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8")).get("config_keys")
-    require(want == ["loop_guard"], f"c4s keys: dsh-only keys are now {want}; update VARIANT.json config_keys")
+    require(want == ["loop_guard"], f"c4s keys: dsh-typed keys are now {want}; update VARIANT.json config_keys")
     require(isinstance(declared, list) and sorted(declared) == want,
-            f"c4s keys: VARIANT.json config_keys {declared!r}, the dsh tools read {want}")
+            f"c4s keys: VARIANT.json config_keys {declared!r}, the dsh tools type {want}")
     notes = []
-    base.check_config(json.dumps({"schema_version": 1, "loop_guard": {"window": 8}}), notes)
-    require(not any("keys no tool reads" in n for n in notes), f"c4s keys: loop_guard reported: {notes}")
+    found = base.check_config(json.dumps({"schema_version": 1, "loop_guard": {"window": 8}}), notes)
+    require(found == [] and not any("keys no tool reads" in n for n in notes),
+            f"c4s keys: the base setup_check reports the dsh loop_guard: {found} {notes}")
+    found = own.shadow_config(json.dumps({"schema_version": 1, "loop_guard": True}), [])
+    require(any("loop_guard" in p for p in found), f"c4s keys: dsh_setup_check no longer types loop_guard: {found}")
     notes = []
     base.check_config(json.dumps({"schema_version": 1, "loop_gaurd": {"window": 8}}), notes)
     require(any("keys no tool reads: loop_gaurd" in n for n in notes), f"c4s keys: a typo not reported: {notes}")
-    return f"config_keys {declared}; base setup_check quiet on them, still reports a typo"
+    return f"config_keys {declared} (base retypes {sorted(retyped)}); base setup_check quiet on them, still reports a typo"
+
+
+def test_c4s2_dsh_release_keys(tmp):
+    """5.0.0 C4S-2 (base KI-275): dsh_setup_check.RELEASE_KEYS are the keys the release tool reads. release_ds.py hands
+    --config to the base tools/release.py, whose load_config takes exactly the keys of release.DEFAULTS and refuses any
+    other; so the dsh list equals DEFAULTS and the base setup_check.RELEASE_KEYS. A release object with director,
+    ledger, decisions, ledger_repos and ledger_registry is no problem; decisions that is not a list of paths and
+    ledger_repos that is not an object name -> path are (the base rule), and an unknown key is still refused."""
+    base = load(BASE_TOOLS / "setup_check.py", "setup_check_c4s2_release")
+    release = load(BASE_TOOLS / "release.py", "release_c4s2_release")
+    own = load(HERE / "dsh_setup_check.py", "dsh_setup_check_c4s2_release")
+    require(sorted(own.RELEASE_KEYS) == sorted(release.DEFAULTS),
+            f"c4s2 release: dsh RELEASE_KEYS {sorted(own.RELEASE_KEYS)}, release.py reads {sorted(release.DEFAULTS)}")
+    require(sorted(own.RELEASE_KEYS) == sorted(base.RELEASE_KEYS),
+            f"c4s2 release: dsh RELEASE_KEYS {sorted(own.RELEASE_KEYS)}, base {sorted(base.RELEASE_KEYS)}")
+    good = {"schema_version": 1, "release": {"director": "DIRECTOR", "ledger": "KNOWN_ISSUES.md",
+                                             "decisions": ["DECISIONS.md"], "ledger_repos": {"cld": "../cld"},
+                                             "ledger_registry": "REGRESSIONS.json"}}
+    found = own.shadow_config(json.dumps(good), [])
+    require(found == [], f"c4s2 release: the release ledger keys are refused: {found}")
+    for bad, word in (({"decisions": "x"}, "release.decisions"), ({"ledger_repos": ["x"]}, "release.ledger_repos"),
+                      ({"ledger": ""}, "release.ledger"), ({"ledgr": "x"}, "release.ledgr")):
+        found = own.shadow_config(json.dumps({"schema_version": 1, "release": bad}), [])
+        require(any(word in p for p in found), f"c4s2 release: a wrong {word} is not a problem: {found}")
+    return f"RELEASE_KEYS = release.py DEFAULTS ({len(release.DEFAULTS)} keys); wrong types and an unknown key refused"
 
 
 def main(argv=None):
@@ -2689,7 +2730,7 @@ def main(argv=None):
                                test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
                                test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged,
                                test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered,
-                               test_c4s_dsh_config_keys]
+                               test_c4s_dsh_config_keys, test_c4s2_dsh_release_keys]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

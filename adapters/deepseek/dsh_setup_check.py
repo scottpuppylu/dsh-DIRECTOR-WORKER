@@ -78,6 +78,8 @@ CONFIG_KEYS = ("schema_version", "mode", "po_pending_files", "resume", "base_ref
 RESUME_CONFIG_KEYS = ("max_bytes", "max_line_bytes", "keep_recent", "protect_headings")  # 2.2.2-ds.3
 BASE_REF_KEYS = ("check", "fetch", "strict")  # 2.2.2-ds.3: gate_check --order BASE_REF freshness
 RELEASE_KEYS = ("remote", "branch", "title", "tag_message", "selftest", "gh_repo")  # 2.2.2-ds.3: release.py
+RELEASE_KEYS = RELEASE_KEYS + ("director", "ledger", "decisions", "ledger_repos", "ledger_registry")  # 5.0.0 C4S-2
+# (base KI-275): release_ds.py hands --config to the base release.py, whose DEFAULTS read these too
 CLAUDE_ONLY_KEYS = ("window", "plugins_off", "hooks", "protect_director", "director_worktree", "backup_dir",
                     "skip_worktrees", "session_map", "pause_flag", "audit_log", "runtime_guard", "guard_review",
                     "guard_profile", "guard_mode")
@@ -327,6 +329,13 @@ def config_blocks(data, notes):
                 if key not in RELEASE_KEYS:
                     say(f"release.{key}: release.py does not read it and refuses the config "
                         f"(keys: {', '.join(RELEASE_KEYS)})")
+                elif key == "decisions":  # 5.0.0 C4S-2: the base setup_check rule (KI-275)
+                    if value is not None and not (isinstance(value, list) and all(isinstance(x, str) for x in value)):
+                        say(f"release.decisions: a list of paths or null, got {value!r}")
+                elif key == "ledger_repos":  # 5.0.0 C4S-2: the base setup_check rule (KI-275)
+                    if value is not None and not (isinstance(value, dict)
+                                                  and all(isinstance(x, str) for x in value.values())):
+                        say(f"release.ledger_repos: an object name -> path or null, got {value!r}")
                 elif key == "gh_repo":
                     if value is not None and not (isinstance(value, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", value)):
                         say(f"release.gh_repo: owner/name or null, got {value!r}")
