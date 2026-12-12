@@ -2019,9 +2019,9 @@ def test_ki_030_stop_without_gui(tmp):
 
 
 def test_ki_123_dsh_p2_followups(tmp):
-    """5.0.0 KI-123 (WO-410-52; re-review of 3.0.0 P2-b..e). b: verify --from/--to with a lone surrogate in a line
-    outside the range is OK with a note and no BROKEN, inside the range BROKEN names the seq, and no catch-all
-    UnicodeEncodeError is left in cmd_verify. c: two keys that differ only in a lone surrogate both keep their value
+    """5.0.0 KI-123 (WO-410-52; re-review of 3.0.0 P2-b..e). b: verify of a log with a lone surrogate in a line is
+    BROKEN naming that seq for any --from/--to (base KI-257 since the C4V sync: the base reads it as a break of the
+    file), never OK or a traceback, and no catch-all UnicodeEncodeError is left in cmd_verify. c: two keys that differ only in a lone surrogate both keep their value
     and the line is marked text_replaced (a clean line is not). d: dsh_usage --out / --json and verify_dsh_run's save
     write a lone surrogate as a JSON escape that reads back the same, never a traceback or an empty file. e: the
     dsh_session note names only files that exist, and every relative link of the user guide resolves inside the
@@ -2036,13 +2036,14 @@ def test_ki_123_dsh_p2_followups(tmp):
     last = json.loads(lines[-1])
     last["input"] = "echo \ud83e"
     log = write(tmp / "ki123_tail.jsonl", "".join(lines[:-1]) + json.dumps(last, sort_keys=True) + "\n")
-    out = expect("ki123 b: range before the bad line", "dsh_audit", 0, "verify", "--log", log, "--from", seqs[0],
-                 "--to", seqs[-2], says=["AUDIT_VERIFY", " OK", f"seq={seqs[-1]}: the line holds text that is not"],
-                 lacks=["BROKEN", "Traceback"])
-    out = expect("ki123 b: range with the bad line", "dsh_audit", 1, "verify", "--log", log, "--from", seqs[-1],
-                 "--to", seqs[-1], says=[f"BROKEN seq={seqs[-1]}:", f"seq={seqs[-1]}: the line holds text"],
-                 lacks=["Traceback"])
-    require(not re.search(r"AUDIT_VERIFY .* OK\b", out), f"ki123 b: OK printed for a broken range: {tail(out)}")
+    # 5.0.0 C4V sync (base v410-b3w 4144630, KI-257): the base audit_log load() reads a line holding a lone surrogate
+    # as a break of the whole file (DW writes none since 5.0.0), so every range reports it with its seq, never a
+    # traceback and never OK; dsh_audit verify only delegates, as the base decides
+    for label, low, high in (("range before the bad line", seqs[0], seqs[-2]),
+                             ("range with the bad line", seqs[-1], seqs[-1])):
+        out = expect(f"ki123 b: {label}", "dsh_audit", 1, "verify", "--log", log, "--from", low, "--to", high,
+                     says=[f"BROKEN seq={seqs[-1]}:", "not valid UTF-8 (a lone surrogate)"], lacks=["Traceback"])
+        require(not re.search(r"AUDIT_VERIFY .* OK\b", out), f"ki123 b: OK printed for a broken log: {tail(out)}")
     expect("ki123 b: whole log", "dsh_audit", 1, "verify", "--log", log, says=f"BROKEN seq={seqs[-1]}:",
            lacks="Traceback")
     verify_source = (HERE / "dsh_audit.py").read_text(encoding="utf-8").split("def cmd_verify", 1)[1].split("\ndef ", 1)[0]

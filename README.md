@@ -12,7 +12,7 @@
    問之前先在專案裡建 DIRECTOR/（先寫 DIRECTOR/.gitignore，內容一行 *），寫最少的狀態檔，
    再用 ask_user_question 問；這一題也記進 DIRECTOR/PO_PENDING.md。
    選小白模式時，同一輪就開始問我想做什麼（BOOTSTRAP.md「小白快速路徑」）。
-1. 依序讀 README.md → BOOTSTRAP.md → 檔案地圖標「每輪必讀」的 docs/01、03、06、08；
+1. 讀 README.md、BOOTSTRAP.md、檔案地圖標「每輪必讀」的 docs/01、03、06、08；
    其他照地圖需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）。
 2. 照 BOOTSTRAP.md 建置：DIRECTOR/、AGENTS.md 的總監段落、RESUME_STATE、決策登記、待決帳。
    小白模式下，完整建置等談完需求、要開第一位 worker 前再做。

@@ -1873,31 +1873,15 @@ def cmd_verify(args):
         argv += ["--repo", args.repo]
     if args.cite:
         argv += ["--cite", args.cite]
-    # 3.0.0-ds.8: a line that holds a lone surrogate cannot be hashed (neither build nor the base hook writes one, so it
-    # was changed after it was written). 5.0.0 KI-123 (P2-b): only the hash of that line is refused, so the base check
-    # reports it with its seq where it is in --from..--to and says nothing of it outside (before, the whole run was cut
-    # off: OK first, then a BROKEN with no seq; any other encoding error was taken for this one too).
-    digest, not_utf8 = audit.digest, []
-
-    def checked_digest(entry):
-        try:
-            return digest(entry)
-        except UnicodeEncodeError:
-            not_utf8.append(entry.get("seq"))
-            return "not-utf-8"
-
+    # A line that holds a lone surrogate cannot be hashed (neither build nor the base hook writes one, so it was changed
+    # after it was written). 5.0.0 C4V sync: the base audit_log (KI-257) reports it itself as `BROKEN seq=N: holds text
+    # that is not valid UTF-8`, so the 3.0.0-ds.8 / KI-123 digest wrapper is gone and the check is the base's alone.
     saved = sys.argv
     sys.argv = argv
-    audit.digest = checked_digest
     try:
-        code = audit.main()
+        return audit.main()
     finally:
         sys.argv = saved
-        audit.digest = digest
-    for seq in dict.fromkeys(not_utf8):
-        print(f"  ~ seq={seq}: the line holds text that is not valid UTF-8 (a lone surrogate); dsh_audit.py build never "
-              "writes one, so the line was changed after it was written")
-    return code
 
 
 def main(argv=None):
