@@ -2651,6 +2651,27 @@ def test_c4s_dsh_block_rows_registered(tmp):
     return f"{len(want)} block rows, rules_registry PASS rows={base_rows + len(rows)}; 2 mutants RULE_NO_PURPOSE"
 
 
+def test_c4s_dsh_config_keys(tmp):
+    """5.0.0 C4S (base KI-273): the director_work.json keys the dsh tools read and the base setup_check does not know
+    (dsh_setup_check.CONFIG_KEYS minus the base CONFIG_KEYS: the top-level loop_guard object) are declared in
+    VARIANT.json config_keys, no more and no less, so the base setup_check (and guard_check's setup item) does not
+    report them as keys no tool reads; a misspelt key is still reported."""
+    base = load(BASE_TOOLS / "setup_check.py", "setup_check_c4s_keys")
+    own = load(HERE / "dsh_setup_check.py", "dsh_setup_check_c4s_keys")
+    want = sorted(set(own.CONFIG_KEYS) - set(base.CONFIG_KEYS))
+    declared = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8")).get("config_keys")
+    require(want == ["loop_guard"], f"c4s keys: dsh-only keys are now {want}; update VARIANT.json config_keys")
+    require(isinstance(declared, list) and sorted(declared) == want,
+            f"c4s keys: VARIANT.json config_keys {declared!r}, the dsh tools read {want}")
+    notes = []
+    base.check_config(json.dumps({"schema_version": 1, "loop_guard": {"window": 8}}), notes)
+    require(not any("keys no tool reads" in n for n in notes), f"c4s keys: loop_guard reported: {notes}")
+    notes = []
+    base.check_config(json.dumps({"schema_version": 1, "loop_gaurd": {"window": 8}}), notes)
+    require(any("keys no tool reads: loop_gaurd" in n for n in notes), f"c4s keys: a typo not reported: {notes}")
+    return f"config_keys {declared}; base setup_check quiet on them, still reports a typo"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2667,7 +2688,8 @@ def main(argv=None):
                                test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
                                test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
                                test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged,
-                               test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered]
+                               test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered,
+                               test_c4s_dsh_config_keys]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
