@@ -2422,6 +2422,34 @@ def test_ki_193_dsh_setup_check_utf8_bytes(tmp):
     return "cp950 pipe: 已關閉 note in UTF-8 (lines and --json); mutant without reconfigure caught"
 
 
+def test_ki_250_dsh_must_read_chain(tmp):
+    """5.0.0 C4V (DSH1, KI-250): the DSH must-read chain (README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs and
+    the DW section DSH loads from the project AGENTS.md on every turn, adapters/deepseek/AGENTS_PROJECT_SECTION.md)
+    stays under the 24 KB cap with at least 2048 bytes free as a CRLF checkout (AR-010, AR-056), in the general mode
+    and in beginner mode (+ docs/12a). Before C4V the beginner chain had margin 1283: the README was cut, the limit
+    was not raised. The guard is the base memory_size_check --must-read, so a new 每輪必讀 row or a longer README
+    shows here first; the mutant (the same chain plus 1 KB) must FAIL, so --min-margin really bites."""
+    section = HERE / "AGENTS_PROJECT_SECTION.md"
+    margins = {}
+    for mode in ([], ["--beginner"]):
+        got, out = run(BASE_TOOLS / "memory_size_check.py", "--must-read", REPO, *mode, "--rules-file", section,
+                       "--min-margin", "2048")
+        last = out.strip().splitlines()[-1] if out.strip() else ""
+        found = re.search(r"margin=(-?\d+)", last)
+        name = "beginner" if mode else "general"
+        require(got == 0 and last.startswith("CHAIN: PASS") and found, f"ki250 {name}: exit {got}: {tail(out)}")
+        require("limit 24576" in last, f"ki250 {name}: the limit is not the 24 KB cap: {last}")
+        margins[name] = int(found.group(1))
+        require(margins[name] >= 2048, f"ki250 {name}: margin {margins[name]} < 2048")
+    require("docs/12a_before_brief.md" in out.replace("\\", "/"), f"ki250: --beginner did not add docs/12a: {tail(out)}")
+    pad = tmp / "pad.md"
+    pad.write_text("x" * (margins["beginner"] - 1024) + "\n", encoding="utf-8")
+    got, out = run(BASE_TOOLS / "memory_size_check.py", "--must-read", REPO, "--beginner", "--chain", pad,
+                   "--rules-file", section, "--min-margin", "2048")
+    require(got == 1 and "FAIL (--min-margin)" in out, f"ki250 mutant: a chain 1 KB from the cap passed: {tail(out)}")
+    return f"margin general={margins['general']} beginner={margins['beginner']}"
+
+
 def test_c4v_dsh_suite_hooks_from_base(tmp):
     """5.0.0 C4V (DSH3, KI-257): this suite takes checks / failures / skipped / Skip / require / guarded from the base
     _runtime.suite_hooks (one copy for every variant suite), not from its own definitions; regress_all.py still finds
@@ -2481,7 +2509,8 @@ def main(argv=None):
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
     everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording, test_ki_086_dsh_backup_variant_ignored, test_ki_038_dsh_topup_is_decision, test_ki_062_dsh_git_sealed,
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
-                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes, test_c4v_dsh_suite_hooks_from_base,
+                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes,
+                               test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
                                test_c4v_dsh_audit_base_encodable]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
