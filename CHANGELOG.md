@@ -12,7 +12,7 @@
 
 - 合入 5.0.0 整合基板 `v410-b3w` `4144630`（第 3 批 L1～L7、C3W、C3L5B）：基板檔逐位元組帶進來，`CHANGELOG-upstream.md` 換成該 commit 的基板 CHANGELOG，`base_sync_check` PASS。
 - 覆寫從 5 個減成 4 個：`tools/selftest.py` 回到基板原檔。README 裡 dsh 自己的三句話登記在 `adapters/deepseek/VARIANT.json` 的 `readme_words`，基板測試自己換句檢查（DSH2，KI-255）。
-- C4S：合入 `v410-b3w` `4376dd6`（第 4 批基板 C4B：B1～B9、T1～T4）。基板改的 15 檔逐位元組帶進來，`CHANGELOG-upstream.md` 換成該 commit 的基板 CHANGELOG，`CHANGELOG.md` 覆寫的 `base_sha256` 換新。`base_sync_check` PASS；`--shared` 拿本變體的 `tools/hook_guard.py` 和基板那份比，`dw-builtin-allowed` 一致。
+- C4S：合入 `v410-b3w` `3adf6ab`（第 4 批基板 C4B：B1～B9、T1～T4，加 KI-270：`guard_check` 的 settings 項略過 setup 報告的 `repo=` 表頭）。先合 `4376dd6`，基板改的 15 檔逐位元組帶進來；再合 `3adf6ab`，補 `tools/guard_check.py`、`tools/selftest.py`、`tools/REGRESSIONS.json` 和 `CHANGELOG-upstream.md`。`CHANGELOG-upstream.md` 換成該 commit 的基板 CHANGELOG，`CHANGELOG.md` 覆寫的 `base_sha256` 換新。`base_sync_check` PASS；`--shared` 拿本變體的 `tools/hook_guard.py` 和基板那份比，`dw-builtin-allowed` 一致。
 - C4S（KI-264）：受影響的基板測試改用基板自己的 `tools/selftest.py --only 名稱,名稱` 跑。C4V 時基板還沒有 `--only`，dsh 線另寫了逐組載入的小程式（放在 repo 外），現在不再用。`VARIANT_SYNC.md` 和 `selftest_deepseek.py` 開頭說明補上 `--only` 用法。
 
 #### 新增
