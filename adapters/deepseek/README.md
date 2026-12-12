@@ -17,7 +17,7 @@
 | `dsh_usage.py` | 從 DSH 的 session 快取算 token 和上下文；最後一行 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m` | 基板的 `get_usage` 是 Claude Desktop 工具 |
 | `dsh_session.py` | 讀 DSH session 資料的共用函式庫 | DSH 的紀錄格式 |
 | `dsh_approve.py` | 5.0.0：PO 在對話說確認後，從總監 session 紀錄取 PO 自己的話交基板 `spec_gate.py approve --from-chat`（KI-028） | DSH 的對話紀錄格式 |
-| `dsh_wake.py` | 5.0.0：在 `WAKE_AT` 開 DSH 的一次性系統排程，總監自己建、只刪自己建的（KI-029） | `schedule_create` 要桌面版開著才送得到 |
+| `dsh_wake.py` | 5.0.0：在 `WAKE_AT` 開 DSH 的一次性系統排程，總監自己建、只刪自己建的（KI-029）；基板 `stop_gate.py wake` 另排的 `wake_os` 任務只記有沒有準時觸發，`runtime.stop_gate.wake_os` 不設 `open`（設了會和這個工具在同一分鐘各開一次 DSH） | `schedule_create` 要桌面版開著才送得到 |
 | `dsh_stop.py` | 5.0.0：停下失控的工作線（它的程式、背景工作清單、暫停旗標、紀錄），不請 PO 按 GUI（KI-030） | DSH 沒有中斷子代理的工具 |
 | `dsh_doctor.py` | 環境自我檢查；4.0.0 加 `--rules-load`（N11，見下），`--record-out` 轉成基板格式 | 基板 `doctor.py` 查的是 Claude 設定 |
 | `dsh_guard.py` | 危險指令自我檢查（基板 `guard_rules.json`）；4.0.0 加基板 `runtime.danger`、`runtime.roles`（DW6），只提醒不攔 | 基板 `hook_guard.py` 是 hook |

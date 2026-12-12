@@ -11,5 +11,19 @@
     "建置時就把待決頁做成我的 Claude 私人頁面並置頂": "這一題也記進 DIRECTOR/PO_PENDING.md",
     "選擇題和成品截圖放在同一個待決頁": "沒有網頁，用第 6 步第 4 點備援"
   },
-  "_why_readme_words": "5.0.0 C4V DSH2 (KI-255): the base README sentences the dsh README says in its own words (DSH has no Claude PO page and no docs/11; the fallback is BOOTSTRAP step 6 point 4); the base selftest reads this table, so dsh keeps no tools/selftest.py override"
+  "_why_readme_words": "5.0.0 C4V DSH2 (KI-255): the base README sentences the dsh README says in its own words (DSH has no Claude PO page and no docs/11; the fallback is BOOTSTRAP step 6 point 4); the base selftest reads this table, so dsh keeps no tools/selftest.py override",
+  "hooks": [],
+  "_why_hooks": "5.0.0 C4V A2 (base KI-240): DSH has no hook events a tool can be attached to (no PreToolUse / PostToolUse / Stop), so there is no hook file doctor could find missing; the checks run after the fact (dsh_audit.py guard / closeout / build) and dsh_dispatch.py before a worker starts",
+  "rule_files": [
+    "AGENTS.md",
+    "AGENTS.local.md",
+    "CLAUDE.md",
+    "~/.dsh/AGENTS.md",
+    "~/.agents/AGENTS.md"
+  ],
+  "_why_rule_files": "5.0.0 C4V A7 (DISPATCH_BATCH3 rule_files): the instruction files DSH loads into every turn (DSH_OPERATIONS 專案指示: project AGENTS.md, AGENTS.local.md on top, CLAUDE.md also read; user layer ~/.dsh/AGENTS.md and ~/.agents/AGENTS.md); the reader is base S7",
+  "history_writers": [
+    "dsh_approve.py（DSH 對話核准：跑基板 spec_gate approve --from-chat 後補 DSH 欄位，再 spec_gate.record_hashes）"
+  ],
+  "_why_history_writers": "5.0.0 C4V A5 (base KI-247 / KI-235): dsh_approve.py adds host / dsh_input / dsh_sessions / dsh_messages to the approval record the base wrote and keeps <版次>-dsh-chat.jsonl beside it, then calls spec_gate.record_hashes, so spec_gate names it as an allowed brief-history writer"
 }

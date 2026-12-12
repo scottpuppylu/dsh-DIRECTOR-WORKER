@@ -2585,6 +2585,26 @@ def test_ki_161_dsh_rule_file_edit_logged(tmp):
     expect("ki161 dsh: chain verifies", "audit_log", 0, "verify", "--log", log)
 
 
+def test_c4v_dsh_variant_json_a2_a5_a7(tmp):
+    """5.0.0 C4V A2 / A5 / A7: VARIANT.json says what the base tools read about dsh. hooks is an empty list with the
+    reason (DSH has no hook events; doctor finds nothing missing and prints no WARN); history_writers names
+    dsh_approve.py, so spec_gate.history_writers lists it as an allowed brief-history writer (it calls record_hashes);
+    rule_files lists the instruction files DSH loads every turn (AGENTS.md first)."""
+    data = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
+    require(data.get("hooks") == [] and data.get("_why_hooks"), f"c4v a2: hooks {data.get('hooks')!r}")
+    doctor = load(BASE_TOOLS / "doctor.py", "doctor_c4v_dsh_a2")
+    gaps = doctor.variant_hook_gaps(tmp, variant=BASE_TOOLS)
+    require(gaps == [], f"c4v a2: doctor hook gaps {gaps}")
+    spec_gate = load(BASE_TOOLS / "spec_gate.py", "spec_gate_c4v_dsh_a5")
+    writers = spec_gate.history_writers(BASE_TOOLS)
+    require(any(w.startswith("dsh_approve.py") for w in writers), f"c4v a5: history_writers {writers}")
+    approve = (HERE / "dsh_approve.py").read_text(encoding="utf-8")
+    require("spec_gate.record_hashes(" in approve, "c4v a5: dsh_approve.py does not call spec_gate.record_hashes")
+    files = data.get("rule_files")
+    require(isinstance(files, list) and files[:1] == ["AGENTS.md"] and "AGENTS.local.md" in files
+            and all(isinstance(f, str) and f.strip() for f in files), f"c4v a7: rule_files {files!r}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2600,7 +2620,8 @@ def main(argv=None):
                                test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes,
                                test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
                                test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
-                               test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged]
+                               test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged,
+                               test_c4v_dsh_variant_json_a2_a5_a7]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
