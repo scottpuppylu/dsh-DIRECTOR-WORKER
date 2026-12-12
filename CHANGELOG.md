@@ -4,7 +4,7 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
-### 5.0.0 — C4V V-dsh（未發版）
+### 5.0.0 — C4V、C4S V-dsh（未發版）
 
 `+ds.N` 版號在發版時才定；`VERSION` 仍是 4.0.1+ds.10。這一段先用 `###`：`ds_version.py check` 要求第一個 `## ` 標題就是 `VERSION`。發版時改成 `## 5.0.0+ds.<N>`，裡面的小標也跟著升一級。
 
@@ -12,12 +12,15 @@
 
 - 合入 5.0.0 整合基板 `v410-b3w` `4144630`（第 3 批 L1～L7、C3W、C3L5B）：基板檔逐位元組帶進來，`CHANGELOG-upstream.md` 換成該 commit 的基板 CHANGELOG，`base_sync_check` PASS。
 - 覆寫從 5 個減成 4 個：`tools/selftest.py` 回到基板原檔。README 裡 dsh 自己的三句話登記在 `adapters/deepseek/VARIANT.json` 的 `readme_words`，基板測試自己換句檢查（DSH2，KI-255）。
+- C4S：合入 `v410-b3w` `4376dd6`（第 4 批基板 C4B：B1～B9、T1～T4）。基板改的 15 檔逐位元組帶進來，`CHANGELOG-upstream.md` 換成該 commit 的基板 CHANGELOG，`CHANGELOG.md` 覆寫的 `base_sha256` 換新。`base_sync_check` PASS；`--shared` 拿本變體的 `tools/hook_guard.py` 和基板那份比，`dw-builtin-allowed` 一致。
+- C4S（KI-264）：受影響的基板測試改用基板自己的 `tools/selftest.py --only 名稱,名稱` 跑。C4V 時基板還沒有 `--only`，dsh 線另寫了逐組載入的小程式（放在 repo 外），現在不再用。`VARIANT_SYNC.md` 和 `selftest_deepseek.py` 開頭說明補上 `--only` 用法。
 
 #### 新增
 
 - KI-250（DSH1）：README 從 7,403 B 縮到 6,454 B（CRLF）。內容不變，只是系列表、檔案地圖、〈拿掉〉寫得更短。上限仍是 24,576 B，沒有調高。小白必讀鏈的餘量從 1,283 B 回到 2,232 B，一般模式是 3,779 B（都要 ≥ 2,048 B）。新測試 `test_ki_250_dsh_must_read_chain` 兩種模式都量，也驗證多塞內容會被擋。
 - KI-161 ④：DSH 沒有 PostToolUse hook。改由 `dsh_audit.py build` 重建時，在每個成功寫入專案規則檔（`AGENTS.md`、`CLAUDE.md`…）的呼叫後面補一行基板格式的 `kind=rule_change`：欄位由基板 `rule_change.user_rule_edit` 產生，只記雜湊、不存內容。
 - `VARIANT.json` 補四項：`block_rule_modules`（A1）、`hooks: []`（A2，DSH 沒有 hook 事件）、`history_writers`（A5，`dsh_approve.py`）、`rule_files`（A7：`AGENTS.md`、`AGENTS.local.md`、`CLAUDE.md`、`~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md`）。每項都附 `_why_*` 說明。
+- C4S（KI-192；基板 C4B B1，KI-259）：新增 `adapters/deepseek/RULES_REGISTRY.json`，把 `dsh_guard.py` 的三條擋下規則 `DSH_GIT_DISCARD`、`DSH_GIT_DELETE_REF`、`DSH_KILL_BY_NAME` 登記成 block 列。目的、為什麼只提醒不夠、合法出口和 3 個以上反例仍寫在 `dsh_guard.py` 的 `BLOCK_RULES`，基板 `rules_registry.py check` 讀同一張表，不再報 RULE_NO_PURPOSE；`rules_registry` 從 224 列變 227 列。新測試 `test_c4s_dsh_block_rows_registered` 另驗兩個突變：反例剩 2 個、block 列的代號不在表裡，都要報 RULE_NO_PURPOSE。`adapters/deepseek/README.md` 的〈新增〉表和 `VARIANT.json` 的 `_why_block_rule_modules` 補上這個檔。
 - `selftest_deepseek.py` 加 7 個測試：`test_ki_250_dsh_must_read_chain`、`test_c4v_dsh_suite_hooks_from_base`、`test_c4v_dsh_audit_base_encodable`、`test_c4v_dsh_rule_ids`、`test_ki_194_dsh_relaxed_to_hints`、`test_ki_161_dsh_rule_file_edit_logged`、`test_c4v_dsh_variant_json_a2_a5_a7`。
 
 #### 行為改變
