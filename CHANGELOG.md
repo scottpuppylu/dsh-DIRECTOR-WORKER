@@ -44,6 +44,8 @@
   - A10：dsh 沒有自己的 guard_check，README 也沒有防護表。
 - KI-178 不適用：DSH 沒有開新 session 或跨 session 傳訊的工具，基板 `transcript_reader` 也讀不了 DSH 的紀錄。
 
+跟隨基板 5.0.0 改到的規則檔：docs/02、docs/04、docs/06b、docs/07、docs/10、docs/11、docs/12、docs/12a、docs/14、docs/15、`templates/AGENTS.md`、`guard_rules.json`，以及本變體的 `adapters/deepseek/AGENTS_PROJECT_SECTION.md`。改了什麼見 `CHANGELOG-upstream.md` 的 5.0.0 段；變體自己的改動在上面各段。
+
 對齊初衷：使用者只在對話裡說話，其餘由總監做完。擋下的只有危險動作，其他都是提醒。
 
 ### 從 4.x 升級
