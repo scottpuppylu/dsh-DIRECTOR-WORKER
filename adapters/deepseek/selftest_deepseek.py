@@ -2553,6 +2553,38 @@ def test_ki_194_dsh_relaxed_to_hints(tmp):
     require("有依賴的步驟照順序" in flow, "ki194 dsh: 開 worker 的流程 does not say only dependent steps keep their order")
 
 
+def test_ki_161_dsh_rule_file_edit_logged(tmp):
+    """5.0.0 C4V (KI-161 ④): DSH has no PostToolUse hook, so dsh_audit.py build adds the base kind=rule_change line
+    after each rebuilt write / edit that ended ok on a project rule file (AGENTS.md, CLAUDE.md ...): the fields come
+    from the base rule_change.user_rule_edit (no content, the sha256 of the masked input). A write to another file, a
+    failed write and a read of AGENTS.md give none; the chain still verifies with the base audit_log."""
+    module = load(HERE / "dsh_audit.py", "dsh_audit_c4v_ki161")
+    path = session_events(tmp, "lead", False, [
+        ("write", {"file_path": "/home/dw/fx/AGENTS.md", "content": "# rules"}),
+        ("edit", {"file_path": "/home/dw/fx/src/app.py", "old_string": "a", "new_string": "b"}),
+        ("edit", {"file_path": "/home/dw/fx/sub/claude.md", "old_string": "a", "new_string": "b"}),
+        ("read", {"file_path": "/home/dw/fx/AGENTS.md"})], "done")
+    events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    failed = dict(events[-2], seq=99, time=events[-2]["time"] + 1)
+    failed["data"] = dict(failed["data"], isError=True, subCallId="s9",
+                          arguments={"file_path": "/home/dw/fx/AGENTS.md", "content": "x"}, name="write")
+    items = module.session_entries(events[:-1] + [failed, events[-1]], "session-fx-lead", None, [])
+    lines = module.with_rule_changes(items)
+    changes = [line for line in lines if line.get("kind") == "rule_change"]
+    files = [line["result"].get("file") for line in changes]
+    require(files == ["/home/dw/fx/AGENTS.md", "/home/dw/fx/sub/claude.md"], f"ki161 dsh: rule_change files {files}")
+    require(len(lines) == len(items) + 2, f"ki161 dsh: {len(lines)} lines for {len(items)} calls")
+    first = changes[0]
+    require(first["result"]["status"] == "changed" and first["rule"] == "-" and first["tool"] is None
+            and first["reason"].startswith("Write AGENTS.md input_sha256=") and "# rules" not in json.dumps(first)
+            and first["session_id"] == "session-fx-lead" and first["ts"] == lines[lines.index(first) - 1]["ts"],
+            f"ki161 dsh: rule_change line {first}")
+    out, head = module.chain_lines(lines, {"by": "test"})
+    log = tmp / "audit.jsonl"
+    log.write_text("".join(out), encoding="utf-8")
+    expect("ki161 dsh: chain verifies", "audit_log", 0, "verify", "--log", log)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2568,7 +2600,7 @@ def main(argv=None):
                                test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes,
                                test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
                                test_c4v_dsh_audit_base_encodable, test_c4v_dsh_rule_ids,
-                               test_ki_194_dsh_relaxed_to_hints]
+                               test_ki_194_dsh_relaxed_to_hints, test_ki_161_dsh_rule_file_edit_logged]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

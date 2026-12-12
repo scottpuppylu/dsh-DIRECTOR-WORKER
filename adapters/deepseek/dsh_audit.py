@@ -284,7 +284,8 @@ def session_entries(events, session_id, agent_id, warnings):
                                     parse_arguments(data.get("arguments")), "error" if failed else "ok", output,
                                     duration(start_time(starts.get(sub_id) or [], event_ms), event_ms),
                                     event_ms, raw),
-                "_ms": event_ms, "_seq": seq if isinstance(seq, int) else -1, "_output": output})
+                "_ms": event_ms, "_seq": seq if isinstance(seq, int) else -1, "_output": output,
+                "_name": data.get("name"), "_args": parse_arguments(data.get("arguments"))})
         elif kind == "tool/call":
             name, raw = map_tool(data.get("name"))
             call_id = data.get("callId")
@@ -304,7 +305,8 @@ def session_entries(events, session_id, agent_id, warnings):
                                     parse_arguments(data.get("arguments")), status, output,
                                     duration(event_ms, result.get("time")) if result is not None else None,
                                     event_ms, raw),
-                "_ms": event_ms, "_seq": seq if isinstance(seq, int) else -1, "_output": output})
+                "_ms": event_ms, "_seq": seq if isinstance(seq, int) else -1, "_output": output,
+                "_name": data.get("name"), "_args": parse_arguments(data.get("arguments"))})
     return entries
 
 
@@ -369,6 +371,36 @@ def file_record(path):
     except OSError:
         return {"log": pathlib.Path(path).name, "sha256": None, "bytes": None}
     return {"log": pathlib.Path(path).name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+
+
+def rule_change_entry(item):
+    """5.0.0 C4V (KI-161 ④): the kind=rule_change line for one rebuilt call that wrote a project rule file
+    (AGENTS.md, CLAUDE.md ...), else None. DSH has no PostToolUse hook, so the base audit_log cannot write it while the
+    call runs; the rebuild adds it right after the call's own line, with the fields the base rule_change.py gives
+    (the content is not kept, only the sha256 of the masked input). Only a call that ended ok counts."""
+    entry = item.get("entry") or {}
+    name = item.get("_name")
+    tool_name = GUARD_TOOLS.get(name.lower()) if isinstance(name, str) else None  # DSH write / edit as the base names them
+    tool_name = tool_name if tool_name in ("Write", "Edit") else None
+    if not tool_name or (entry.get("result") or {}).get("status") != "ok" or not isinstance(item.get("_args"), dict):
+        return None
+    try:
+        fields = audit.rule_edit_fields({"tool_name": tool_name, "tool_input": item["_args"],
+                                         "hook_event_name": "PostToolUse", "session_id": entry.get("session_id")})
+        return {"ts": entry.get("ts"), **audit.event_entry(**fields)} if fields else None
+    except Exception:  # noqa: BLE001 - a rule_change line never costs the rebuild
+        return None
+
+
+def with_rule_changes(items):
+    """The audit lines of ITEMS (rebuilt calls, in order) with a rule_change line after each rule-file write."""
+    out = []
+    for item in items:
+        out.append(item["entry"])
+        extra = rule_change_entry(item)
+        if extra:
+            out.append(extra)
+    return out
 
 
 def chain_lines(entries, source, now=None):
@@ -519,15 +551,16 @@ def build(args):
     entries.sort(key=lambda item: (item["_ms"] if isinstance(item["_ms"], (int, float)) else 0,
                                    item["_index"], item["_seq"]))
     files = [dict(session_id=item["session_id"], **item.pop("_file")) for item in audited]
-    source = {"by": "dsh_audit.py", "version": BUILD_VERSION, "sessions": files, "lines": len(entries),
+    chained = with_rule_changes(entries)  # 5.0.0 C4V (KI-161 ④): a rule_change line after each rule-file write
+    source = {"by": "dsh_audit.py", "version": BUILD_VERSION, "sessions": files, "lines": len(chained),
               "warnings": len(warnings), "skipped": len(skipped), "input_limit": INPUT_LIMIT}
-    lines, head = chain_lines([item["entry"] for item in entries], source)
+    lines, head = chain_lines(chained, source)
     kinds = {}
     tools = {}
-    for item in entries:
-        entry = item["entry"]
+    for entry in chained:
         kinds[entry["kind"]] = kinds.get(entry["kind"], 0) + 1
-        tools[entry["tool"]] = tools.get(entry["tool"], 0) + 1
+        if entry.get("tool") is not None:
+            tools[entry["tool"]] = tools.get(entry["tool"], 0) + 1
     out = pathlib.Path(args.out).expanduser()
     if out.exists() and not args.force:
         raise BuildRefused(f"refusing to overwrite {out}; pass --force to replace an existing audit log")
@@ -551,7 +584,7 @@ def build(args):
         "out": str(out),
         "sha256": hashlib.sha256(payload).hexdigest(),
         "bytes": len(payload),
-        "lines": len(entries),
+        "lines": len(chained),
         "rebuild_line": 1,
         "sessions": audited,
         "sessions_total": len(sessions),
