@@ -2497,6 +2497,28 @@ def test_c4v_dsh_audit_base_encodable(tmp):
             "c4v dsh4: replaced does not see a lone surrogate (or sees one that is not there)")
 
 
+def test_ki_194_dsh_relaxed_to_hints(tmp):
+    """5.0.0 C4V (DSH5, KI-194, PLAN 14 (2)): the DSH rules the director meets while thinking only guard dangerous acts,
+    as in the base (C3L7). In DSH_OPERATIONS the question count of a PO question (一題到三題) and the content of a
+    worker's start prompt are hints (建議) now; what they sat next to stays a rule: the PO_PENDING.md record, the
+    worker's limits (no change to the acceptance terms, nothing out of scope, report to the director, never ask the
+    PO), TEMP and the worktree cwd check. The dispatch steps keep their order only where one needs the other."""
+    text = (HERE / "DSH_OPERATIONS.md").read_text(encoding="utf-8")
+    counts = [m.start() for m in re.finditer("一題到三題|一到三題", text)]
+    bare = [i for i in counts if "建議" not in text[max(0, i - 12):i]]
+    require(counts and not bare, f"ki194 dsh: a question count without 建議 at {bare}")
+    require("PO_PENDING.md" in text.splitlines()[[n for n, l in enumerate(text.splitlines()) if "一題到三題" in l][0]],
+            "ki194 dsh: the PO question row lost the PO_PENDING.md record")
+    step = re.search(r"(?m)^4\. 同一輪把要開的都開完.*$", text)
+    require(step, "ki194 dsh: no step 4 of 開 worker 的流程")
+    step = step.group(0)
+    require("建議" in step and "內容和寫法看工作調" in step, f"ki194 dsh: step 4 still fixes the prompt content: {step[:160]}")
+    for kept in ("不改驗收條件", "不碰範圍外", "有問題回報總監", "不要問 PO", "TEMP", "worktree.py cwd"):
+        require(kept in step, f"ki194 dsh: step 4 lost the limit {kept!r}")
+    flow = text.split("## 開 worker 的流程", 1)[-1].split("\n## ", 1)[0]
+    require("有依賴的步驟照順序" in flow, "ki194 dsh: 開 worker 的流程 does not say only dependent steps keep their order")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2511,7 +2533,8 @@ def main(argv=None):
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
                                test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes,
                                test_ki_250_dsh_must_read_chain, test_c4v_dsh_suite_hooks_from_base,
-                               test_c4v_dsh_audit_base_encodable]
+                               test_c4v_dsh_audit_base_encodable,
+                               test_ki_194_dsh_relaxed_to_hints]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))

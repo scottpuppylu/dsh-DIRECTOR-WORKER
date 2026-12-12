@@ -34,7 +34,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 讀用量與上下文 | `python -I -X utf8 <D>/adapters/deepseek/dsh_usage.py --project-dir <REPO>`（<REPO>＝總監 session 啟動資料夾；單一工作線用 `--session <agent>`；加 `--json` 給程式讀）；GUI：每個回合可展開 token usage、composer 的用量統計、Settings → General → Performance & usage | 沒有 `get_usage` 工具。數字是從 session 紀錄算的，量不到記 UNKNOWN，不當成 0；帳號餘額只在 GUI 的帳號頁（模型讀不到）。DeepSeek 沒有官方額度百分比和重置時間，最後一行固定 `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m`（4.0.0，出處見 `README.md`）。 |
 | 調 worker 的模型/effort | 開子代理時帶 `reasoning_effort`（總監自己的由 PO 在 GUI 設定） | 不能中途改。要換 effort 就開接班子代理，交接靠 `RESUME_STATE.md`，並在 `ACTIVE_WORKSTREAMS.md` 記新 effort。 |
 | 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。重置時間讀不到（`stop_gate.py wake` 給 `RESET_AT: UNKNOWN`、30 分鐘後的 `WAKE_AT`）。免手動：開始提示詞第 6 點是 PO 事先的明確要求，總監自己用 `schedule_create`（`target: this_session`、`COUNT=1`）在 `WAKE_AT` 排喚醒；DSH 不認時先在對話請 PO 回一句再排；桌面版到時可能沒開，總監自己跑 `dsh_wake.py arm --wake-at <WAKE_AT>` 建一次性系統排程開 DSH（PO 不用動手）；排程工具不在時寫好 RESUME_STATE 停下（`README.md`「額度、重置時間、喚醒」，未實測）。 |
-| PO 待決 | `ask_user_question`（一次一題到三題，選項各一句說明）＋本機帳 `DIRECTOR/PO_PENDING.md` | 沒有 Claude 的私人頁面、置頂、留言叫醒。答案記回 `PO_PENDING.md` 的 `ANSWER`；聊天只說「待決帳新增 OD-xx」。 |
+| PO 待決 | `ask_user_question`（建議一次一題到三題、選項各一句說明，看情況調）＋本機帳 `DIRECTOR/PO_PENDING.md` | 沒有 Claude 的私人頁面、置頂、留言叫醒。答案記回 `PO_PENDING.md` 的 `ANSWER`；聊天只說「待決帳新增 OD-xx」。 |
 | 初衷卡確認（5.0.0） | PO 在對話說確認後，總監跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_approve.py --brief <D>/BRIEF.md --evidence dsh` | 讀總監 session 紀錄，交基板 `spec_gate.py approve --from-chat` 判斷；只有對話框送出的訊息算 PO 的話（`README.md`「對話核准初衷卡」）。不請 PO 貼指令。 |
 | 要 PO 看圖挑 | 先把成品截圖用 markdown 圖放在同一則訊息，再用 `ask_user_question` 問 A/B | `ask_user_question` 的選項只有文字與說明，不能放圖；`present` 檔案卡回合結束後才出現，不能當成 PO 已先看到。 |
 | 成品給 PO 看 | `present({files:[{path, description}]})`；就在聊天附圖 | 一次 1～2 個最重要的檔（上限 8）；檔案卡在回合結束後出現在右側 sidebar，可預覽圖片；`present` 只宣告成品，不會替你判斷對不對。子代理做的成品要由**總監自己**呼叫 `present` 才會被宣告。 |
@@ -58,10 +58,12 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 
 ## 開 worker 的流程
 
+有依賴的步驟照順序（先列線、PO 同意、`dsh_dispatch.py` 印 GO 才開），其餘自己排（5.0.0 KI-194）。
+
 1. 先在待決帳列好要開的線：名稱（`w1`…）、工單路徑、effort、cwd（每條線自己的 git worktree，下一步開）、範圍。放進 `ACTIVE_WORKSTREAMS.md` 的草案。
 2. 請 PO 同意（第一批可以併進初衷卡確認那一句）。沒有同意不開。
 3. 每條線跑一次 `python -I -X utf8 <D>/adapters/deepseek/dsh_dispatch.py <工單> --repo <REPO> --branch <工單 NEW_BRANCH> --base <BASE_REF 的 commit>`；印出 `DSH_DISPATCH: GO` 才算好，`LOG:` 那行抄進 `DIRECTOR_LOG.md`。BLOCKED 就不開這條線，照印出的 step 修。只有工單明寫共用時才讓 worker 用主 checkout（那時 `scope_check.py` 用共用模式）。
-4. 同一輪把要開的都開完（`cwd` 是上一步開的 worktree）：每個子代理的 prompt 只給「工單路徑、RESUME_STATE 路徑、一句目標」和限制（不改驗收條件、不碰範圍外、有問題回報總監、不要問 PO），再加一句「開工時把 TEMP、TMP（及 TMPDIR）設成 WORK_DIR/tmp」（2.2.4-ds.4，`docs/02`），以及「第一步跑 `<D>/tools/worktree.py cwd <你的 worktree>`，BLOCKED 就停下回報」（2.3.0-ds.5）。
+4. 同一輪把要開的都開完（`cwd` 是上一步開的 worktree）：每個子代理的 prompt 建議精簡，通常是「工單路徑、RESUME_STATE 路徑、一句目標」（內容和寫法看工作調，5.0.0 KI-194），但一定要寫限制（不改驗收條件、不碰範圍外、有問題回報總監、不要問 PO），再加一句「開工時把 TEMP、TMP（及 TMPDIR）設成 WORK_DIR/tmp」（2.2.4-ds.4，`docs/02`），以及「第一步跑 `<D>/tools/worktree.py cwd <你的 worktree>`，BLOCKED 就停下回報」（2.3.0-ds.5）。
 5. 開完用 `list_agents()` 確認名字和數量；把實際名稱寫進 `ACTIVE_WORKSTREAMS.md` 和 `DIRECTOR_LOG.md` 的 DISPATCH 行。DISPATCH 行的 effort 用 DSH 的等級，檢查時帶 DSH 的表：`dispatch_check.py --log DIRECTOR_LOG.md --table <D>/adapters/deepseek/DSH_EFFORT_TABLE.json`（基板預設表是 Claude 的 medium／xhigh）。機械工作（`mechanical`）可以用 `off`（不思考）或 low；基板 3.0.0 起認得 `off`。
 6. 之後只靠 `send_message` 和檔案交接；不要為了問進度發訊息（`docs/03`）。
 7. Standard／Strict 工單（`docs/13`）：開 worker 前規格審查（`SPEC_REVIEW`）要先完成；prompt 寫明「第一步只寫 `<WORK_DIR>/<WO>/PLAN.md`，交給總監、等 `PLAN_APPROVED` 才寫程式」「不改 TESTS_LOCKED 的測試」「同一根因 1 輪沒進展就停」。
