@@ -142,37 +142,16 @@ LOOP_EXPECTED = {
 LOOP_CHILD_RESULTS = ("poll_neg", "child_error_pos", "child_error_neg")
 
 
-class Skip(Exception):
-    """the test cannot run here; the message is the reason"""
-
-
 # 5.0.0: what tools/regress_all.py reads to run one registered test of this suite (layer dsh): checks made so far,
-# failed and skipped tests (one line each), and guarded(fn, tmp), the runner that turns a raised failure into a line
-checks = 0
-failures = []
-skipped = []
+# failed and skipped tests (one line each), Skip, require(condition, message) and guarded(fn, tmp), the runner that
+# turns a raised failure into a line. 5.0.0 C4V (DSH3, KI-257): the base _runtime.suite_hooks gives them (one copy for
+# every variant suite); this suite no longer keeps its own Skip / require / guarded.
+_RT.suite_hooks(globals())
 
 
 def test(function):
     TESTS.append(function)
     return function
-
-
-def require(condition, message):
-    global checks
-    checks += 1
-    if not condition:
-        raise AssertionError(message)
-
-
-def guarded(function, *args):
-    """Run one test the way regress_all.py wants: a failure or a skip becomes a line in failures / skipped."""
-    try:
-        function(*args)
-    except Skip as error:
-        skipped.append(f"{function.__name__}: {error}")
-    except AssertionError as error:
-        failures.append(f"{function.__name__}: {error}")
 
 
 def tail(text, size=600):
@@ -2443,6 +2422,33 @@ def test_ki_193_dsh_setup_check_utf8_bytes(tmp):
     return "cp950 pipe: 已關閉 note in UTF-8 (lines and --json); mutant without reconfigure caught"
 
 
+def test_c4v_dsh_suite_hooks_from_base(tmp):
+    """5.0.0 C4V (DSH3, KI-257): this suite takes checks / failures / skipped / Skip / require / guarded from the base
+    _runtime.suite_hooks (one copy for every variant suite), not from its own definitions; regress_all.py still finds
+    them and guarded still turns a failure and a skip into one line each."""
+    source = (HERE / "selftest_deepseek.py").read_text(encoding="utf-8")
+    for own in ("\nclass Skip(", "\ndef require(", "\ndef guarded("):
+        require(own not in source, f"c4v dsh3: the suite still defines its own {own.strip()}")
+    require("_RT.suite_hooks(globals())" in source, "c4v dsh3: no _RT.suite_hooks(globals()) line")
+    require(Skip is _RT.SuiteSkip, f"c4v dsh3: Skip is {Skip!r}, not the base SuiteSkip")
+    for function in (require, guarded):
+        require(function.__code__.co_filename == _RT.__file__, f"c4v dsh3: {function.__name__} is not the base one")
+    before = (len(failures), len(skipped))
+
+    def fails(_):
+        require(False, "planted")
+
+    def skips(_):
+        raise Skip("planted skip")
+
+    guarded(fails, tmp)
+    guarded(skips, tmp)
+    got = (failures[before[0]:], skipped[before[1]:])
+    del failures[before[0]:]
+    del skipped[before[1]:]
+    require(got == (["fails: planted"], ["skips: planted skip"]), f"c4v dsh3: guarded gave {got}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -2455,7 +2461,7 @@ def main(argv=None):
     # 5.0.0: the known-issue tests are named here too, so tools/regress_all.py sees that the full run has them
     everything = TESTS + [test_ki_028_dsh_chat_approval, test_ki_029_wake_fallback_no_user_step, test_ki_030_stop_without_gui, test_ki_123_dsh_p2_followups, test_ki_124_dsh_gitignore, test_ki_125_guard_sees_run_code_io, test_ki_126_dsh_wakes_and_unverified_wording, test_ki_086_dsh_backup_variant_ignored, test_ki_038_dsh_topup_is_decision, test_ki_062_dsh_git_sealed,
                                test_sync_500_dsh_ci_and_worktree_docs, test_sync_500_dsh_setup_check_todo,
-                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes]
+                               test_sync_500_dsh_bootstrap_fast_path, test_ki_100_dsh_iso_any_fraction, test_ki_193_dsh_setup_check_utf8_bytes, test_c4v_dsh_suite_hooks_from_base]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
