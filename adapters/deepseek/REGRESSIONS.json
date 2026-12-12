@@ -1,0 +1,130 @@
+{
+  "schema": "dw-regressions/1",
+  "about": "This variant's own registered regression tests (5.0.0 C2W: moved here from tools/REGRESSIONS.json, which is now the base file byte for byte). tools/regress_all.py reads tools/REGRESSIONS.json plus this file; a name in both is REG_DUPLICATE. Fields: tools/README.md.",
+  "tests": [
+    {
+      "name": "test_ki_028_dsh_chat_approval",
+      "ki": "KI-028",
+      "added": "5.0.0",
+      "expect": "dsh_approve.py --evidence dsh: only a root session's chat-box message (rpcId) approves the brief through the base spec_gate approve --from-chat; injected, model and worker words do not",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_029_wake_fallback_no_user_step",
+      "ki": "KI-029",
+      "added": "5.0.0",
+      "expect": "no dsh text asks the user to set up the system scheduler; dsh_wake.py makes, records and removes its own one-time task that opens DSH at WAKE_AT (tested against a stand-in scheduler)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_030_stop_without_gui",
+      "ki": "KI-030",
+      "added": "5.0.0",
+      "expect": "no dsh text sends the user to the GUI's Stop; dsh_stop.py ends only the processes of the worker's worktree (not a folder with a longer name, never its own shell), lists the worker's open background jobs for job_kill, logs STOP_WORKER and turns the pause flag on with --pause (real processes)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_123_dsh_p2_followups",
+      "ki": "KI-123",
+      "added": "5.0.0",
+      "expect": "re-review P2-b..e: dsh_audit verify --from/--to reports a lone surrogate line by its seq only when it is in range (no OK then BROKEN); keys that differ only in a lone surrogate keep their values and a changed line is marked text_replaced; dsh_usage --out/--json and verify_dsh_run save keep a lone surrogate as a JSON escape (no traceback, no empty file); the dsh_session note and the user guide link only files that exist in the adapter folder",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_124_dsh_gitignore",
+      "ki": "KI-124",
+      "added": "5.0.0",
+      "expect": "the variant .gitignore keeps the base's ignores and adds .memsearch/, _work/, .DS_Store, Thumbs.db (git check-ignore in a scratch repo), leaves look-alikes such as work/, my_work/, memsearch.md alone, and is a recorded base override named in the README",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_125_guard_sees_run_code_io",
+      "ki": "KI-125",
+      "added": "5.0.0",
+      "expect": "dsh_audit guard checks a run_code program's own node fs writes and child_process commands (string or argument array) with the same danger and DW6 rules when the path or command is in the code, prints RUN_CODE_UNSEEN (a NOTE) for computed ones, and does not flag a worker's writes, a harmless command, a RegExp .exec or a tools.pwsh call already logged on its own; the README says only the sandbox stops computed ones",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_126_dsh_wakes_and_unverified_wording",
+      "ki": "KI-126",
+      "added": "5.0.0",
+      "expect": "dsh_audit wakes lists every schedule_* call in the DSH logs (tool, status, target, DTSTART, COUNT=1, subagent where DSH refuses it), counts created_ok and always says delivery NOT_VERIFIED; with none it says the wake is still 未實測; the README keeps the schedule_create wake 未實測 and hands the real check to the PO",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_086_dsh_backup_variant_ignored",
+      "ki": "KI-086",
+      "added": "5.0.0",
+      "expect": "an install_deepseek reinstall backup (adapters/deepseek.bak-*/VARIANT.json saying strict) and a broken adapters/deepseek.bak/VARIANT.json are not read by the installed safety_gate --show: the strength stays light with no disagree / cannot be read; a live second adapter that disagrees still fails",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_038_dsh_topup_is_decision",
+      "ki": "KI-038",
+      "added": "5.0.0",
+      "expect": "the adapter README words a DeepSeek top-up as the PO's decision (one question under 要你決定的事, no how-to) and the base manual_step_scan finds no manual step in the adapter docs while still catching one",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_062_dsh_git_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "selftest_deepseek drops the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM / COUNT list and points GIT_CONFIG_GLOBAL at os.devnull, so a host ~/.gitconfig alias is not read (the control run without the selftest reads it)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_sync_500_dsh_ci_and_worktree_docs",
+      "ki": [
+        "KI-040",
+        "KI-065",
+        "KI-094"
+      ],
+      "added": "5.0.0",
+      "expect": "the adapter workflow runs manual_step_scan on the base pack and the adapter docs and every job has timeout-minutes; DSH_OPERATIONS and dsh_dispatch --help name <repo name>-wt, not <REPO>/../wt",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_sync_500_dsh_setup_check_todo",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "dsh_setup_check prints the base setup_check's TODO_MISSING note when RESUME_STATE.md has no TODO section (PASS, also --strict) and none when it has one",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_sync_500_dsh_bootstrap_fast_path",
+      "ki": "KI-095",
+      "added": "5.0.0",
+      "expect": "the DSH build step (base bootstrap_repo --add .memsearch/) writes /DIRECTOR/ and .memsearch/ into git's exclude file and a DIRECTOR/.gitignore of *; DSH_OPERATIONS says so",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_100_dsh_iso_any_fraction",
+      "ki": "KI-100",
+      "added": "5.0.0",
+      "expect": "the adapter's ISO readers (dsh_session.parse_iso_local, dsh_audit in_window, dsh_wake --wake-at) read a fraction of 1-9 digits on Python 3.9 too; no zone = local time, Z = UTC, garbage = None",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_193_dsh_setup_check_utf8_bytes",
+      "ki": "KI-193",
+      "added": "5.0.0",
+      "expect": "dsh_setup_check prints its notes (one holds 已關閉) as UTF-8 bytes on a cp950 pipe too, in lines and --json; a stdout that is never made UTF-8 is caught",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    }
+  ]
+}

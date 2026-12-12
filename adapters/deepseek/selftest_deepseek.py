@@ -37,17 +37,13 @@ TESTS = []
 # (GIT_CONFIG_COUNT / KEY_n / VALUE_n / PARAMETERS) and its GLOBAL / SYSTEM / NOSYSTEM are dropped, and GIT_CONFIG_GLOBAL
 # points at the empty os.devnull, so an alias, hook path, autocrlf or init setting in the machine's ~/.gitconfig changes
 # no test repo of this selftest (a CI runner has none either). Repository-level config is untouched.
-GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
-
-
-def seal_git_env(env):
-    """Drop the host's git config variables from env (a dict or os.environ) and put this selftest's own in."""
-    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
-        del env[key]
-    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
-                "GIT_CONFIG_GLOBAL": os.devnull})
-    return env
-
+# 5.0.0 C2W: the base tools/_runtime.py seal_git_env does it (one copy for the base and every variant selftest;
+# loading _runtime changes no environment by itself).
+_RT_SPEC = importlib.util.spec_from_file_location("_dsh_st_runtime", BASE_TOOLS / "_runtime.py")
+_RT = importlib.util.module_from_spec(_RT_SPEC)
+_RT_SPEC.loader.exec_module(_RT)
+GIT_SEAL_RE = _RT.GIT_SEAL_RE
+seal_git_env = _RT.seal_git_env
 
 seal_git_env(os.environ)
 SHA = "a" * 64
@@ -1690,7 +1686,7 @@ def wake_no_manual(tmp):
     return f"checks ok, {len(mutants)} mutants caught"
 
 
-# ---- 5.0.0 known-issue tests (WO-410-14, WO-410-52); each is listed in tools/REGRESSIONS.json, layer dsh ----
+# ---- 5.0.0 known-issue tests (WO-410-14, WO-410-52); each is listed in adapters/deepseek/REGRESSIONS.json, layer dsh ----
 
 KI028_WORDS = "對，就是這樣，開始做"
 

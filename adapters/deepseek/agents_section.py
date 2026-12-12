@@ -27,7 +27,8 @@ OUT = HERE / "AGENTS_PROJECT_SECTION.md"
 HEADER = ("<!-- 由 adapters/deepseek/agents_section.py 從基板 templates/AGENTS.md 產生，不要手改（基板改了就重跑 --write）。"
           "貼在專案根目錄 AGENTS.md 最上方（原內容一字不刪），DSH 每輪都會讀。把 <...> 換掉後刪除本行。 -->")
 CHANGES = (  # (base text, DSH text): each must be in the base DW section exactly once
-    ("規則包：https://github.com/scottpuppylu/DIRECTOR-WORK（", "規則包：https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER（"),
+    # 5.0.0 C2W: the batch-2 base reworded this line; the repo address is still the one text DSH changes
+    ("（https://github.com/scottpuppylu/DIRECTOR-WORK）", "（https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER）"),
 )
 DSH_BLOCK = ("- **DSH（沒有 hook，靠紀律＋事後稽核，不是即時擋）**：開 worker 前跑 `dsh_dispatch.py`，印 GO 才開；"
              "收工前跑 `dsh_audit.py closeout --session <總監 session id> --config director_work.json`，FAIL 照 NEXT 做完再收。"

@@ -41,6 +41,7 @@ decoded), SessionNotFound. Callers print the message and choose their own exit c
 """
 import datetime
 import glob
+import importlib.util
 import json
 import os
 import pathlib
@@ -720,25 +721,26 @@ def iso_from_ms(milliseconds):
     return datetime.datetime.fromtimestamp(milliseconds / 1000.0).astimezone().isoformat(timespec="milliseconds")
 
 
-FRACTION = re.compile(r"([T ]\d{2}:\d{2}:\d{2})[.,](\d+)")
+_BASE_RUNTIME = []
+
+
+def base_runtime():
+    """The base tools/_runtime.py (two folders up), loaded once."""
+    if not _BASE_RUNTIME:
+        path = pathlib.Path(__file__).resolve().parent.parent.parent / "tools" / "_runtime.py"
+        spec = importlib.util.spec_from_file_location("dsh_session_base_runtime", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _BASE_RUNTIME.append(module)
+    return _BASE_RUNTIME[0]
 
 
 def parse_iso_local(text):
-    """5.0.0 (KI-100 sync, same rule as the base tools/_runtime.parse_iso): an aware datetime from ISO 8601 text, or
-    None. Z is UTC; a fraction of any length (1-9 digits: JS 3, .NET 7, Go 9) is padded or cut to 6, which Python
-    before 3.11 needs. Unlike the base, a time without a zone is LOCAL time (what a person types for --wake-at and what
-    this adapter has always meant), not UTC."""
-    if not isinstance(text, str) or not text.strip():
-        return None
-    value = text.strip()
-    if value.endswith(("Z", "z")):
-        value = value[:-1] + "+00:00"
-    value = FRACTION.sub(lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", value, count=1)
-    try:
-        moment = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return moment if moment.tzinfo else moment.astimezone()
+    """An aware datetime from ISO 8601 text, or None: the base tools/_runtime.parse_iso with local=True (5.0.0 C2W,
+    BASE_PULLBACK_B2: the adapter's own copy went into the base). Z is UTC; a fraction of any length is read on Python
+    3.9 too (KI-100); a time without a zone is LOCAL time (what a person types for --wake-at and what this adapter has
+    always meant), not UTC."""
+    return base_runtime().parse_iso(text, local=True)
 
 
 def parse_day(text, end=False):

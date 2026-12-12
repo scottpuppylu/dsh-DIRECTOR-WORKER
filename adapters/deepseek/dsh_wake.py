@@ -32,10 +32,10 @@ Standard library only, Python 3.9 or later.
 """
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
@@ -99,21 +99,26 @@ def call(command, args):
     return done.returncode, done.stdout.decode("utf-8", "replace").strip()
 
 
+_BASE_RUNTIME = []
+
+
+def base_runtime():
+    """The base tools/_runtime.py (two folders up), loaded once."""
+    if not _BASE_RUNTIME:
+        path = pathlib.Path(__file__).resolve().parent.parent.parent / "tools" / "_runtime.py"
+        spec = importlib.util.spec_from_file_location("dsh_wake_base_runtime", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _BASE_RUNTIME.append(module)
+    return _BASE_RUNTIME[0]
+
+
 def parse_time(text):
-    """A local-time datetime with tzinfo from an ISO 8601 text (Z and +hh:mm work on Python 3.9 too)."""
-    value = text.strip()
-    if value.endswith(("Z", "z")):
-        value = value[:-1] + "+00:00"
-    # 5.0.0 (KI-100 sync, the base tools/_runtime.parse_iso rule): a fraction of any length is padded or cut to 6
-    # digits, which Python before 3.11 needs (a copied .NET or Go time has 7 or 9)
-    value = re.sub(r"([T ]\d{2}:\d{2}:\d{2})[.,](\d+)", lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", value,
-                   count=1)
-    try:
-        moment = datetime.datetime.fromisoformat(value)
-    except ValueError as error:
-        raise CannotRun(f"--wake-at {text!r} is not an ISO 8601 time ({error})") from error
-    if moment.tzinfo is None:
-        moment = moment.astimezone()
+    """A local-time datetime with tzinfo from an ISO 8601 text: the base tools/_runtime.parse_iso with local=True
+    (5.0.0 C2W, BASE_PULLBACK_B2; Z, +hh:mm and a fraction of any length work on Python 3.9 too, no zone = local)."""
+    moment = base_runtime().parse_iso(text, local=True)
+    if moment is None:
+        raise CannotRun(f"--wake-at {text!r} is not an ISO 8601 time")
     return moment.astimezone()
 
 

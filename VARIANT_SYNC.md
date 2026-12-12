@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`dsh-DIRECTOR-WORKER` `4.0.1+ds.10`）跟隨基板 `4.0.1`（公開發版 commit `6ed4b2d`，即標籤 `v4.0.1`）；5.0.0 開發中先合入第 1 批整合基板 `v410-c1int` `6d4730d`（版號仍是 4.0.1，發版時再改）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`dsh-DIRECTOR-WORKER` `4.0.1+ds.10`）跟隨基板 `4.0.1`（公開發版 commit `6ed4b2d`，即標籤 `v4.0.1`）；5.0.0 開發中先合入第 2 批整合基板 `v410-c1int` `f581f2e`（版號仍是 4.0.1，發版時再改）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -12,7 +12,7 @@ python -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版號�
 
 ```text
 BASE_VERSION = 4.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 6d4730dff76f26265d2b2df54d69b9531ef99092   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = f581f2e2fa586e79b4863dff09354c0a54af5c8b   # 合併進來的基板 commit（7～40 位 hex）
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 
@@ -30,6 +30,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
 | `VERSION` | 變體版號 `4.0.1+ds.10`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 | `tools/selftest.py` | 只改 `test_onboarding_v210` 與 `PO_PAGE_WANTED` 兩處 README 檢查句（DSH 沒有 Claude 待決頁網頁、不用 `docs/11`） |
+| `.gitignore` | 基板的行照原順序不動，後面多擋 DSH 工作副本會產生的 `.memsearch/`、`_work/`、`.DS_Store`、`Thumbs.db`（KI-124） |
 
 ## 從別的變體借的做法
 

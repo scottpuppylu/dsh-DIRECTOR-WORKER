@@ -195,6 +195,15 @@ def main(argv=None):
                      "dsh_messages": {"user": users, "agent": agents},
                      "dsh_transcript_sha256": hashlib.sha256(transcript.read_bytes()).hexdigest()})
         write_atomic(record, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        # 5.0.0 C2W (base KI-219): the base keeps brief-history/HASHES.json of what its own tools wrote; this tool
+        # rewrote the record, so its new hash goes on the list (else spec_gate check says APPROVAL_BROKEN)
+        spec = importlib.util.spec_from_file_location("dsh_approve_spec_gate", base_tool("spec_gate"))
+        spec_gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(spec_gate)
+        if hasattr(spec_gate, "record_hashes") and not spec_gate.record_hashes(pathlib.Path(record).parent,
+                                                                               [pathlib.Path(record).name]):
+            print(f"  WARN brief-history/HASHES.json cannot be read; {pathlib.Path(record).name} is not listed and "
+                  "spec_gate check will say APPROVAL_BROKEN")
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     if passed:
