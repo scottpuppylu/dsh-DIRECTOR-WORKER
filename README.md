@@ -32,15 +32,15 @@
 
 ## 所屬系列
 
-基板 `5.0.0`（`BASE_VERSION`），凍結在 `9ab58a9`（`v5.0.0`），加只改測試的基板提交 `392fbed`。
+基板 `5.0.1`（`BASE_VERSION`），凍結在 `955c64c`（`v5.0.1`）。
 
 | 名稱 | repo | 版號 |
 |---|---|---|
-| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `5.0.0` |
-| cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `5.0.0+cld.5` |
-| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `5.0.0+ds.11` |
-| cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `5.0.0+cdx.17` |
-| agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `5.0.0+agy.10` |
+| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `5.0.1` |
+| cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `5.0.1+cld.6` |
+| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `5.0.1+ds.12` |
+| cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `5.0.1+cdx.18` |
+| agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `5.0.1+agy.11` |
 
 ## 在 DSH 上（和 BOOTSTRAP 不同的地方）
 

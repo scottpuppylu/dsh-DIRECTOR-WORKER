@@ -4,6 +4,32 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
+## 5.0.1+ds.12 — 2026-12-13
+
+跟上基板 DIRECTOR-WORK 5.0.1（標籤 `v5.0.1`，commit `955c64c`）。PATCH：只修 bug，規則不變，舊檔案和舊設定照樣通過。5.0.0 在 GitHub 的自動測試（CI）上有測試失敗或跑到一半被切斷（本機全過），原因是 GitHub 測試機和本機的環境不同。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.1 段；這裡只寫 dsh 自己的部分。
+
+| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
+|---|---|---|
+| 基板 5.0.1 的檔案（`tools/transcript_audit.py`、`tools/selftest.py`、`tools/REGRESSIONS.json`、`.github/workflows/selftest.yml`） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 5.0.0 之後只改測試的基板提交（KI-279：`d7c0ef5`、`60bf7b9`、`392fbed`） | 沿用 | 已包含在 5.0.1 裡，`BASE_COMMIT` 改指 `955c64c` |
+
+### 行為改變
+
+- `dsh_session.py`（KI-279）：比較路徑時改用實際路徑（realpath），GitHub Windows 測試機的短檔名 `RUNNER~1` 和長檔名算同一個。
+- `dsh_stop.py`（KI-279）：找出跑在某個 worktree 裡的程式時，指令列寫的是長檔名、原樣路徑或 Windows 短檔名都認得。原本只認一種寫法，短檔名的程式會漏掉。
+- 基板 5.0.1 帶進來的：盲審檢查在 Windows 短檔名下不再把包裡的讀取判成包外（KI-280）；CI 時限 Windows 120 分鐘、Linux 60 分鐘；共用測試在 UTC 時區和沒有 git 的步驟也成立（KI-279）。
+- 版號、說明頁系列表、`VARIANT_SYNC.md`、`BASE_SYNC.json` 換成這一批：基板 `5.0.1`、本變體 `5.0.1+ds.12`。
+
+### 從 5.0.0 升級
+
+- 不用做任何事，換上這一版的檔案即可；設定和 hook 不用重新套用。
+
+### 延後
+
+- 沒有新的延後。
+
+對齊初衷：初衷 5（成品要真的對：測試在 GitHub 自動測試和本機都要真的測到，不放寬比對）；不誤擋（短檔名不再讓檢查判錯）。
+
 ## 5.0.0+ds.11 — 2026-12-13
 
 跟上基板 DIRECTOR-WORK 5.0.0（標籤 `v5.0.0`）。基板的改動見 `CHANGELOG-upstream.md` 的 5.0.0 段；這裡只寫 dsh 自己的部分。

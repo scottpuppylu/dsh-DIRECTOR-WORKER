@@ -64,6 +64,20 @@ def path_pattern(folder):
     return r"(?i)" + r"[\\/]+".join(parts) + r"(?=[\\/\"' ]|$)"
 
 
+def spellings(given, resolved):
+    """5.0.1 (KI-279): the worktree as given (absolute), resolved and, on Windows, by its 8.3 short name; each once."""
+    forms = [os.path.abspath(str(given)), str(resolved)]
+    if os.name == "nt":
+        try:
+            import ctypes  # noqa: PLC0415
+            buf = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.kernel32.GetShortPathNameW(str(resolved), buf, 1024):
+                forms.append(buf.value)
+        except (OSError, AttributeError, ValueError):
+            pass
+    return list(dict.fromkeys(forms))
+
+
 def cwd_inside(pid, folder):
     """Whether the process works in folder or below it (needs psutil; False when it is missing or access is denied)."""
     try:
@@ -71,6 +85,8 @@ def cwd_inside(pid, folder):
         cwd = pathlib.Path(psutil.Process(pid).cwd()).resolve()
     except Exception:  # noqa: BLE001 - no psutil, gone, or not ours to read
         return False
+    # 5.0.1 (KI-279): the folder resolved too, so a Windows short name (the CI runner's RUNNER~1) matches its long name
+    folder = pathlib.Path(folder).resolve()
     return cwd == folder or folder in cwd.parents
 
 
@@ -135,7 +151,10 @@ def main(argv=None):
     args.worktree = worktree.resolve()
     director = pathlib.Path(args.director)
     pause_ctl = load_path(base_tool("pause_ctl"), "dsh_stop_pause_ctl")
-    pattern = path_pattern(args.worktree)
+    # 5.0.1 (KI-279): a command line may name the worktree by its long name, as given, or by its Windows short name
+    # (the CI runner's RUNNER~1); each spelling counts
+    pattern = "|".join("(?:" + path_pattern(form)[4:] + ")" for form in spellings(worktree, args.worktree))
+    pattern = "(?i)" + pattern
     procs = pause_ctl.snapshot()
     mine = ancestors(os.getpid(), procs)
     roots = sorted(pid for pid, row in procs.items() if pid not in mine and pid > 4

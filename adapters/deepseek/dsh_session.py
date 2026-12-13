@@ -697,10 +697,11 @@ def session_agent(session_id, role, catalog, projection=None):
 
 
 def norm_path(value):
-    """Absolute, normcase path text for comparing paths on Windows."""
+    """Absolute, normcase path text for comparing paths on Windows. 5.0.1 (KI-279): realpath, so a Windows short
+    name (the CI runner's RUNNER~1) and its long name give the same text; abspath kept the short one."""
     try:
         text = os.path.expanduser(os.fspath(value))
-        text = os.path.abspath(text)
+        text = os.path.realpath(text)
     except (OSError, ValueError):
         text = str(value)
     return os.path.normcase(text)
