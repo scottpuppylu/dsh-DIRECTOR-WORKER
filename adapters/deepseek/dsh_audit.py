@@ -1005,7 +1005,7 @@ def inject(args):
             entry = item["entry"]
             if tools and entry["tool"] not in tools:
                 continue
-            text = "\n".join(scanner.text_of(item.get("_output")))
+            text = "\n".join(text for _, text in scanner.fields_of(item.get("_output")))
             if not text:
                 continue
             scanned += 1
