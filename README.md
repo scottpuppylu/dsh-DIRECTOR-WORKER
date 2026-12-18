@@ -32,7 +32,7 @@
 
 ## 防漏查（5.1.0 必做）
 
-裝好 `DIRECTOR/tools/` 後，總監照 [`interim_5.1.0/README.md`](interim_5.1.0/README.md) 做一次；已裝的也補做。防止「做好了，使用者卻拿不到」。
+裝好工具後，總監照 [這份](interim_5.1.0/README.md) 做一次；已裝的也補做。
 
 ## 所屬系列
 
