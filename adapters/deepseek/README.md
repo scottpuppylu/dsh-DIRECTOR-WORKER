@@ -1,4 +1,4 @@
-# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 5.0.2+ds.12）
+# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 5.1.0+ds.12）
 
 這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 README「沿用上游」）。
 裝到專案時放在 `<REPO>/DIRECTOR/adapters/deepseek/`，基板工具在 `<REPO>/DIRECTOR/tools/`：DSH 工具先找自己的資料夾，再找兩層上的 `tools/`。
@@ -139,4 +139,4 @@ python -I -X utf8 <D>/adapters/deepseek/dsh_stop.py WO-012 --worktree <那條工
 
 ## 版本
 
-本資料夾和 repo 同版：`VERSION` 是 `5.0.2+ds.12`，`BASE_VERSION` 是 `5.0.2`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。
+本資料夾和 repo 同版：`VERSION` 是 `5.1.0+ds.12`，`BASE_VERSION` 是 `5.1.0`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。
