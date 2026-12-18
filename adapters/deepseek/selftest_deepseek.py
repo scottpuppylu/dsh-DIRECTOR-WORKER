@@ -1,4 +1,4 @@
-r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 5.0.1+ds.11).
+r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 5.0.2+ds.12).
 
   python -I -X utf8 adapters/deepseek/selftest_deepseek.py [--only NAME,NAME] [--verbose] [--keep]
 
@@ -642,7 +642,7 @@ def ds_version_serial(tmp):
     expect("heading not the version", "ds_version", 1, "check", "--repo", head, says="DS_VERSION: FAIL")
     (ok / "BASE_VERSION").unlink()
     expect("no BASE_VERSION", "ds_version", 2, "check", "--repo", ok, says="DS_VERSION: INVALID")
-    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=5.0.1+ds.11", "DS_VERSION: PASS"])
+    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=5.0.2+ds.12", "DS_VERSION: PASS"])
     return "ds.8 / +ds.9 PASS; ds.1 / tag above / +ds tag / base mismatch / heading FAIL; missing file INVALID"
 
 
