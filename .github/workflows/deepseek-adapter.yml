@@ -13,8 +13,8 @@ permissions:
 jobs:
   # selftest_deepseek.py tests the adapter tools (dsh_dispatch fail-closed, dsh_setup_check, ds_version, release_ds,
   # the light default, base_sync_check, install_deepseek, dsh_usage, dsh_audit, dsh_guard, dsh_doctor, verify_dsh_run);
-  # it needs git, no DSH and no Node. base_sync_check.py compares this variant with the base release named in
-  # BASE_VERSION (tag v<BASE_VERSION> of the base repo): a base file changed here without an override, or an override
+  # it needs git, no DSH and no Node. base_sync_check.py compares this variant with the base commit named in
+  # BASE_SYNC.json (a released base: the commit of its tag v<BASE_VERSION>): a base file changed here without an override, or an override
   # older than its base file (OVERRIDE_STALE), fails the job.
   deepseek-adapter:
     runs-on: ${{ matrix.os }}
@@ -41,13 +41,28 @@ jobs:
         run: |
           python -I -X utf8 tools/manual_step_scan.py
           python -I -X utf8 tools/manual_step_scan.py adapters/deepseek README.md
-      - name: base release named in BASE_VERSION
+      - name: base commit named in BASE_SYNC.json
         shell: bash
-        # before the base is released its tag is not there: its candidate branch is taken. base_sync_check compares the
-        # commit named in BASE_SYNC.json either way, so another commit cannot pass.
+        # 6.0.0+ds.13: the commit written in BASE_SYNC.json is what this variant was made from: take that one, whatever a
+        # branch holds now; a released base has its tag, and the tag must name the same commit (^{}: of an annotated tag).
         run: |
-          git clone --quiet --depth 1 --branch "v$(tr -d '\r\n' < BASE_VERSION)" https://github.com/scottpuppylu/DIRECTOR-WORK.git "$RUNNER_TEMP/dw-base" \
-            || git clone --quiet --depth 1 --branch "candidate/$(tr -d '\r\n' < BASE_VERSION)" https://github.com/scottpuppylu/DIRECTOR-WORK.git "$RUNNER_TEMP/dw-base"
+          url=https://github.com/scottpuppylu/DIRECTOR-WORK.git
+          base="$RUNNER_TEMP/dw-base"
+          tag="v$(tr -d '\r\n' < BASE_VERSION)"
+          frozen="$(sed -n 's/.*"base_commit": *"\([0-9a-f]\{40\}\)".*/\1/p' adapters/deepseek/BASE_SYNC.json)"
+          [ -n "$frozen" ] || { echo "::error::adapters/deepseek/BASE_SYNC.json names no base_commit"; exit 1; }
+          git init --quiet "$base"
+          git -C "$base" fetch --quiet --depth 1 "$url" "$frozen" \
+            || { echo "::error::Base commit $frozen (adapters/deepseek/BASE_SYNC.json) is not on GitHub: push the base first"; exit 1; }
+          git -C "$base" checkout --quiet --detach FETCH_HEAD
+          refs="$(git ls-remote --tags "$url" "refs/tags/$tag" "refs/tags/$tag^{}")" \
+            || { echo "::error::The tags of the base could not be read, so $tag was not checked"; exit 1; }
+          tagged="$(printf '%s\n' "$refs" | tail -n 1 | cut -f 1)"
+          if [ -z "$tagged" ]; then
+            echo "::notice::Base tag $tag is not there yet: the base is not released; checked against commit $frozen"
+          elif [ "$tagged" != "$frozen" ]; then
+            echo "::error::Base tag $tag is $tagged, this variant was made from $frozen"; exit 1
+          fi
       - name: base_sync_check
         shell: bash
         run: python -I -X utf8 adapters/deepseek/base_sync_check.py --base "$RUNNER_TEMP/dw-base"
