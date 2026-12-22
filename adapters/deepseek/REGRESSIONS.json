@@ -125,6 +125,46 @@
       "expect": "dsh_setup_check prints its notes (one holds 已關閉) as UTF-8 bytes on a cp950 pipe too, in lines and --json; a stdout that is never made UTF-8 is caught",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_372_dsh_whose_words",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "expect": "dsh_consent.py's plain copy: only a chat-box message (rpcId) of a root session and a question card that was answered are the user's; subagent tasks, plug-ins, program-driven sessions, aborted cards and tool output are not; a longer log only adds lines",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_372_dsh_guard_consent",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "expect": "dsh_guard.py releases exactly the push whose words the Director recorded (no word list); another branch, --force, unread words or a missing log keep the rule; a broken check is HOOK_ERROR (worker 2, Director 1); dsh_audit.py guard lists a push nobody recorded and a subagent that recorded one",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_347_dsh_reminders_reach_the_model",
+      "ki": "KI-347",
+      "added": "5.2.0",
+      "expect": "dsh_audit.py closeout prints the waiting reminders in its output (the model's tool result) and marks them given only after they were printed",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_348_dsh_says_what_it_did_not_check",
+      "ki": "KI-348",
+      "added": "5.2.0",
+      "expect": "dsh_audit.py guard names the tools no rule reads; guard, loops and reads on no session are NOT_RUN exit 2; one call the check breaks on is named and the others are checked",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_340_dsh_dispatch_keeps_reminders",
+      "ki": "KI-340",
+      "added": "5.2.0",
+      "expect": "dsh_dispatch.py keeps the reminders a base step prints above its last 12 lines (work that exists already)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }
