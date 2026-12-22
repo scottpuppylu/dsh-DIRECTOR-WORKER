@@ -4,7 +4,11 @@ The user says yes in the DSH chat; the Director runs this tool; nobody pastes a 
 
   python -I -X utf8 <REPO>/DIRECTOR/adapters/deepseek/dsh_approve.py [--brief DIRECTOR/BRIEF.md] [--evidence dsh]
          [--snapshot-dir DIR] [--session ID ...] [--project-dir DIR ...] [--log-root DIR] [--cache-root DIR]
-         [--events FILE ...] [--json]
+         [--events FILE ...] [--read N] [--json]
+
+5.2.0+ds.13 (KI-372): when his message says more than the card's words, or he said something after it, the base stops once
+with READ_FIRST and shows those messages whole: the Director reads them and runs this again with the --read number it
+names (still an approval), or changes the card (it was not). The user does nothing more.
 
 DSH has no hook that hands a tool the chat record, so this tool reads it itself (`--evidence dsh`, the default and
 only kind): the root (Director) session logs session.v4.jsonl.zstd under ~/.dsh/sessions (decoded with the Node DSH
@@ -158,6 +162,8 @@ def main(argv=None):
     ap.add_argument("--log-root", "--sessions-root", dest="log_root", help="DSH session log root (~/.dsh/sessions)")
     ap.add_argument("--cache-root", help="DSH projection cache root")
     ap.add_argument("--events", nargs="+", metavar="FILE", help="plain JSONL event files instead of the logs (tests)")
+    ap.add_argument("--read", metavar="N", type=int, help="the messages up to number N are read and are an approval of this "
+                    "card (READ_FIRST gives the number)")
     ap.add_argument("--json", action="store_true", help="print the result as one JSON line before the last line")
     args = ap.parse_args(argv)
     brief = pathlib.Path(args.brief)
@@ -179,7 +185,8 @@ def main(argv=None):
     write_atomic(transcript, body)
     print(f"  CHAT {transcript} sessions={len(sessions)} user={users} agent={agents}")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(base_tool("spec_gate")), "approve", "--brief",
-                           str(brief), "--snapshot-dir", str(folder), "--from-chat", "--transcript", str(transcript)],
+                           str(brief), "--snapshot-dir", str(folder), "--from-chat", "--transcript", str(transcript)]
+                          + (["--read", str(args.read)] if args.read is not None else []),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
                           timeout=TIMEOUT, stdin=subprocess.DEVNULL)
     out = done.stdout or ""
@@ -212,6 +219,11 @@ def main(argv=None):
     if done.returncode == 2:
         print(f"DSH_APPROVE: NOT_RUN spec_gate exit 2")
         return 2
+    if "READ_FIRST" in out:
+        print("NEXT: read the messages above; when they do approve this card, run this command again with the --read number "
+              "above; when they do not, change the card")
+        print(f"DSH_APPROVE: FAIL spec_gate exit {done.returncode} (READ_FIRST: the user said more than the card's words)")
+        return 1
     print(f"DSH_APPROVE: FAIL spec_gate exit {done.returncode} (the user's own words were not found as the user's)")
     return 1
 
