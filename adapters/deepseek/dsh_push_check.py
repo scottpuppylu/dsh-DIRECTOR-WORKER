@@ -139,7 +139,7 @@ def install(repo):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         path.rename(path.with_name(KEPT))
-    path.write_text(file_text(line), encoding="utf-8", newline="\n")
+    path.write_bytes(file_text(line).encode("utf-8"))  # write_text(newline=) needs 3.10
     path.chmod(0o755)
     return state(repo)
 

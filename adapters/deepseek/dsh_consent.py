@@ -33,7 +33,7 @@ every file or folder stands by name in the message he answered (--context: the D
 nothing more goes than that; his answer came after the list; what he said later has been read. A pattern is what it matches,
 a folder what is in it: something new in there was not on the list.
 """
-import glob
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -118,6 +118,23 @@ def inside(path):
     return "folder " + hashlib.sha256("\n".join(names).encode("utf-8", "replace")).hexdigest()[:16]
 
 
+def matches(pattern):
+    """The paths a shell pattern names, hidden ones too: glob.glob(include_hidden=) needs 3.11."""
+    folder, last = os.path.split(pattern)
+    folders = matches(folder) if re.search(r"[*?\[]", folder) else [folder]
+    if not last:  # "old*/": the folders only
+        return [os.path.join(one, last) for one in folders if os.path.isdir(one)]
+    if not re.search(r"[*?\[]", last):
+        return [os.path.join(one, last) for one in folders if os.path.lexists(os.path.join(one, last))]
+    found = []
+    for one in folders:
+        try:
+            found += [os.path.join(one, name) for name in sorted(fnmatch.filter(os.listdir(one or "."), last))]
+        except OSError:
+            continue
+    return found
+
+
 def delete_action(commands, cwd, text):
     """The delete of a line as consent.py records and compares it, None when it deletes nothing; NoConsent when the line does
     not say what goes."""
@@ -141,7 +158,7 @@ def delete_action(commands, cwd, text):
                 if re.search(r"[$%`(){}@;&|<>]", one) or not one.strip():
                     raise unseen
                 full = os.path.join(folder, one)
-                for item in (glob.glob(full, include_hidden=True) if re.search(r"[*?\[]", one) else []) or [full]:
+                for item in (matches(full) if re.search(r"[*?\[]", one) else []) or [full]:
                     names[hook.rule_path(item, None)] = item
     for key, path in names.items():
         path = os.path.normpath(path)

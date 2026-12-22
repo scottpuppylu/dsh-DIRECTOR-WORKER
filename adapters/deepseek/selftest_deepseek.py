@@ -3044,6 +3044,9 @@ def test_ki_372_dsh_a_delete_stays_on_the_list_he_answered(tmp):
     expect("a new file under the pattern", "dsh_guard", 1, *ask, "rm old-*.txt", env=env, says="G10")
     grant(0, "rm", "-r", "build")
     expect("the folder", "dsh_guard", 0, *ask, "rm -r build", env=env, says="NOTE")
+    expect("a pattern that ends in a slash", "dsh_guard", 0, *ask, "rm -r bui*/", env=env, says="NOTE")
+    write(project / ".secret" / "k.txt", "x")
+    expect("a pattern that takes a hidden folder too", "dsh_guard", 1, *ask, "rm -r */", env=env, says="G10")
     write(project / "build" / "two.o", "x")
     expect("something new in the folder", "dsh_guard", 1, *ask, "rm -r build", env=env, says=["G10", "和核准的時候不一樣"])
     # the list came after the answer

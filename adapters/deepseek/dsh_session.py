@@ -791,7 +791,7 @@ def keep_whole(home, name, rows):
     try:
         path = base_runtime().ready_state_dir(pathlib.Path(home) / ".dw_state") / "dsh_out" / (re.sub(r"[^\w.-]", "_", name) + ".txt")
         path.parent.mkdir(exist_ok=True)
-        path.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
+        path.write_bytes(("\n".join(rows) + "\n").encode("utf-8"))  # write_text(newline=) needs 3.10
         return path
     except OSError:
         return None
