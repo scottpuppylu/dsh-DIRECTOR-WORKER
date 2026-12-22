@@ -2269,9 +2269,10 @@ def test_ki_038_dsh_topup_is_decision(tmp):
     require("要 PO 自己儲值" not in readme, "ki038: the adapter README still hands the top-up to the PO as a step")
     require("儲不儲值、儲多少是 PO 的決定" in readme and "要不要儲值？" in readme and "要你決定的事" in readme,
             "ki038: the adapter README does not word the top-up as the PO's decision")
-    expect("manual steps in the adapter docs", REPO / "tools" / "manual_step_scan.py", 0, HERE, REPO / "README.md")
+    expect("manual steps in the adapter docs", REPO / "tools" / "manual_step_scan.py", 0, HERE, REPO / "README.md",
+           lacks="MANUAL_STEP")
     step = write(tmp / "ki038_step.md", "## 要你做的事\n\n- 請 PO 自己跑 `dsh_wake.py arm`。\n")
-    expect("the scan still finds a step", REPO / "tools" / "manual_step_scan.py", 1, step, says="MANUAL_STEP")
+    expect("the scan still finds a step", REPO / "tools" / "manual_step_scan.py", 0, step, says="MANUAL_STEP")  # KI-383: shown, not failed
     return "top-up is a decision in the README; manual_step_scan clean on the adapter, still catches a step"
 
 
@@ -2821,7 +2822,8 @@ def test_ki_372_dsh_guard_consent(tmp):
     """5.2.0+ds.13 KI-372: dsh_guard.py lets exactly the push the user agreed to through, on his recorded message, never on
     a word list. Without a record it says what the Director does next; another branch, --force and a message read by nobody
     keep the rule; no DSH log: nothing is released and a harmless command still runs. Three counter-examples pass. A check
-    that breaks: a worker gets exit 2, the Director exit 1, both HOOK_ERROR. dsh_audit.py guard finds the push nobody
+    that breaks: a worker gets exit 2, the Director exit 1, both HOOK_ERROR. git that does not answer (KI-383): said so, not
+    released, not called "no record". dsh_audit.py guard finds the push nobody
     recorded and the subagent that recorded one itself. Two mutants."""
     project, env, session, say = talk(tmp)
     rows = [said(1, "把選單做成新的樣子")]
@@ -2845,6 +2847,31 @@ def test_ki_372_dsh_guard_consent(tmp):
     found = ["guard", "--session", session, "--log-root", log.parents[2], "--cache-root", tmp / "no_cache", "--root-director"]
     out = expect("audit after the pushes", "dsh_audit", 1, *found, env=env, says="CONSENT_NOT_ON_RECORD `git push origin topic`")
     require("CONSENT_NOT_ON_RECORD `git push origin main`" not in out, f"the agreed push is listed as not recorded: {tail(out)}")
+    # git too slow is not "no record" and not a yes (KI-383)
+    kept, silent = dict(os.environ), "hook.GitSilent('git did not answer')"
+    os.environ.update(env)
+    try:
+        source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+        old = 'if near and hook.common_dir(action["folder"]) in near:'
+        require(source.count(old) == 1, "git silent: the text is not in dsh_audit.py once")
+        code, out = call_main(load(HERE / "dsh_audit.py", "dsh_audit_git_silent", source.replace(
+            old, f"if near and (_ for _ in ()).throw({silent}):")), *found)
+        require(code == 1 and "GUARD_CALL_FAILED" in out and "git did not answer" in out
+                and "CONSENT_NOT_ON_RECORD `git push origin main`" not in out
+                and "CONSENT_NOT_ON_RECORD `git push origin topic`" in out, f"audit, git silent: {code} {tail(out)}")
+        source = (HERE / "dsh_guard.py").read_text(encoding="utf-8")
+        old = "        line, done, notes = hook.released(call, command, shell)\n"
+        require(source.count(old) == 1, "git silent: the text is not in dsh_guard.py once")
+        slow = load(HERE / "dsh_guard.py", "dsh_guard_git_silent", source.replace(
+            old, f"        hook.git_text = lambda *a: (_ for _ in ()).throw({silent})\n" + old))
+        code, out = call_main(slow, *ask, "git push origin main")
+        require(code == 1 and "G02" in out and "git did not answer" in out and "no remote" not in out,
+                f"guard, git silent: {code} {tail(out)}")
+        code, out = call_main(slow, *ask, "git status")
+        require(code == 0, f"guard, git silent, harmless: {code} {tail(out)}")
+    finally:
+        os.environ.clear()
+        os.environ.update(kept)
     rows.append(said(3, "等一下，畫面我再看一次"))
     say(rows)
     out = expect("he said more", "dsh_guard", 1, *ask, "git push origin main", env=env, says=["畫面我再看一次", "dsh_consent.py"])

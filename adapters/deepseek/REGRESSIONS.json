@@ -138,7 +138,7 @@
       "name": "test_ki_372_dsh_guard_consent",
       "ki": "KI-372",
       "added": "5.2.0",
-      "expect": "dsh_guard.py releases exactly the push whose words the Director recorded (no word list); another branch, --force, unread words or a missing log keep the rule; a broken check is HOOK_ERROR (worker 2, Director 1); dsh_audit.py guard lists a push nobody recorded and a subagent that recorded one",
+      "expect": "dsh_guard.py releases exactly the push whose words the Director recorded (no word list); another branch, --force, unread words or a missing log keep the rule; a broken check is HOOK_ERROR (worker 2, Director 1); git that does not answer is said and releases nothing (KI-383); dsh_audit.py guard lists a push nobody recorded and a subagent that recorded one",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
     },

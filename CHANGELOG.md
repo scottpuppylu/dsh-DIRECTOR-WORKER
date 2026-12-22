@@ -6,14 +6,15 @@
 
 ## 5.2.0+ds.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 5.2.0（commit `4df507c`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 dsh 自己的部分。
+跟上基板 DIRECTOR-WORK 5.2.0（commit `e3aef14`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 dsh 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.2.0 的檔案（KI-340～378） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 5.2.0 的檔案（KI-340～383） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | DSH 的對話紀錄格式不同，由 `dsh_consent.py` 抄成基板讀得懂的一份，判斷照用基板 `consent.py` |
 | KI-359、KI-347、KI-375（提醒送到總監） | 改寫 | DSH 沒有能把提醒交給 AI 的 hook，改由 `dsh_audit.py closeout` 印出來 |
 | KI-348（檢查說清楚查了什麼） | 改寫 | `dsh_audit.py` 自己的檢查也照做 |
+| KI-383（git 沒回答不等於沒有） | 改寫 | `dsh_guard.py` 不放行並請總監再跑一次；`dsh_audit.py guard` 寫明這個呼叫沒查到，不說成沒有同意紀錄 |
 
 ### 新增
 

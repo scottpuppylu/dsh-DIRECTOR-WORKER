@@ -1856,9 +1856,10 @@ def agreed(hook, call, ts, records, missing):
     for sep, text, action, _, length in pieces:
         out += sep
         if action:
-            said, repo = " ".join(text[:length].split()), hook.common_dir(action["folder"])
-            if any(ran == said and where == repo and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S
-                   for ran, where, when in records[cwd]):
+            said = " ".join(text[:length].split())
+            near = [where for ran, where, when in records[cwd]
+                    if ran == said and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S]
+            if near and hook.common_dir(action["folder"]) in near:  # GitSilent (KI-383): the caller says it is unchecked
                 out += " git version " + text[length:]
                 continue
             missing.append(said)
