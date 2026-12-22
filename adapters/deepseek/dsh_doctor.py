@@ -90,7 +90,7 @@ TOOL = "dsh_doctor"
 # up (repo and installed DIRECTOR/ alike). The Claude-only base tools (hook_guard.py ...) stay in the base copy: they
 # are not run on DSH, and removing them would make the tools folder differ from the base.
 ADAPTER_FILES = (
-    "dsh_approve.py", "dsh_audit.py", "dsh_consent.py", "dsh_dispatch.py", "dsh_doctor.py", "dsh_guard.py", "dsh_session.py",
+    "dsh_approve.py", "dsh_audit.py", "dsh_consent.py", "dsh_dispatch.py", "dsh_doctor.py", "dsh_guard.py", "dsh_push_check.py", "dsh_session.py",
     "dsh_setup_check.py", "dsh_stop.py", "dsh_usage.py", "dsh_wake.py", "verify_dsh_run.py", "selftest_deepseek.py",
     "install_deepseek.py", "VERIFY_DSH_RUN.json", "DSH_EFFORT_TABLE.json", "VARIANT.json", "README.md",
 )
@@ -520,6 +520,9 @@ def main(argv=None):
     add("tools", check_tools(tools_dir))
     add("docs", check_folder("docs", edition_root / "docs", 8))
     add("templates", check_folder("templates", edition_root / "templates", 5))
+    if a.project:  # 6.0.0+ds.13: the check git runs before a push the AI started
+        word, detail = load_local("dsh_push_check").state(a.project)
+        add("push_check", ("OK" if word in ("INSTALLED", "OFF") else "WARN", f"{word} {detail}"))
     if a.project:  # 4.0.0+ds.9 (N11): the --rules-load lines, as one WARN check (the base plain doctor does too)
         code, lines = rules_load_check(a)
         add("rules_load", ("WARN" if code or "UNKNOWN" in lines[-1] else "OK", "; ".join(lines)[-600:]))

@@ -17,7 +17,10 @@ install   a dry run by default (ADD / UPDATE / REMOVE per file, `~ EDITED`, `~ L
 check     the adapter files are there with their size and SHA-256 (MISSING / CHANGED), and the base tools folder
           <to>/tools has its own install record and passes tools/install.py check: a DSH tool without the base tools
           cannot run.
---rules defaults to the checkout two folders above this file. Nothing outside <to>/adapters/ is written.
+push check (6.0.0+ds.13): install --execute also puts dsh_push_check.py in as a git pre-push check of the project's
+          repository, beside the hooks the project has (it changes none of them); --no-push-check leaves it out, and
+          dsh_push_check.py remove takes it out for good. It is one line of the output, never a reason to fail.
+--rules defaults to the checkout two folders above this file. Nothing else outside <to>/adapters/ is written.
 Last line INSTALL_DEEPSEEK: DRY_RUN|DONE|OK|BUSY|FAIL or INSTALL_DEEPSEEK_CHECK: PASS|FAIL|NOT_INSTALLED;
 exit 0 / 1 / 2 (cannot run: no rules checkout, no base installer). Standard library only.
 """
@@ -130,6 +133,23 @@ def locked(base, new, source, target, lines, local):
     return 0, lines + [f"INSTALL_DEEPSEEK: DONE version={new['version']} files={len(new['files'])} to={target}"]
 
 
+def push_check(to, execute):
+    """The PUSH_CHECK line: the check of the project's git, put in (execute) or only looked at. It never fails the install."""
+    path = pathlib.Path(to) / ADAPTER / "dsh_push_check.py"
+    if not path.is_file():
+        return "PUSH_CHECK: MISSING it goes in with --execute (an AI push without the user's recorded word is then stopped)"
+    try:
+        spec = importlib.util.spec_from_file_location("dsh_install_push_check", path.resolve())
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        word, detail = module.state(to)
+        if execute and word == "MISSING":
+            word, detail = module.install(to)
+    except Exception as error:  # noqa: BLE001 - the adapter itself is in; the reason is shown
+        word, detail = "NOT_INSTALLED", f"{type(error).__name__}: {error}"
+    return f"PUSH_CHECK: {word} {detail}"
+
+
 def check(to, rules):
     """(exit, lines): the adapter record, then the base tools record (both must pass)."""
     base = base_install(rules)
@@ -155,6 +175,7 @@ def main(argv=None):
         p.add_argument("--rules", default=str(HERE.parent.parent), help="the rules checkout (default: two folders up)")
         if name == "install":
             p.add_argument("--execute", action="store_true", help="really install (default: dry run)")
+            p.add_argument("--no-push-check", action="store_true", help="leave the project's git without the push check")
     a = ap.parse_args(argv)
     try:
         code, lines = install(a.rules, a.to, a.execute) if a.cmd == "install" else check(a.to, a.rules)
@@ -162,6 +183,8 @@ def main(argv=None):
         word = "INSTALL_DEEPSEEK" if a.cmd == "install" else "INSTALL_DEEPSEEK_CHECK"
         print(f"{word}: FAIL cannot run: {error}")
         return 2
+    if code == 0 and not getattr(a, "no_push_check", False):
+        lines.insert(-1, push_check(a.to, getattr(a, "execute", False)))
     print("\n".join(lines))
     return code
 

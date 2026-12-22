@@ -15,9 +15,9 @@
   "config_keys": ["loop_guard"],
   "_why_config_keys": "5.0.0 C4S (base KI-273): director_work.json keys the dsh tools read that the base setup_check does not know, so its keys-no-tool-reads note (and guard_check's setup item) leaves them alone: the top-level loop_guard object, which dsh_setup_check checks with dsh_audit.loop_config (the dsh_audit loops settings). Every other key dsh_setup_check.CONFIG_KEYS reads is a base key. C4S-2 (base KI-275): the base now knows the top-level loop_guard too, but as true / false; the declaration stays, so the base leaves its type to dsh_setup_check. test_c4s_dsh_config_keys keeps config_keys equal to the keys the base does not know plus the keys the base would type otherwise.",
   "consent_reader": "adapters/deepseek/dsh_consent.py",
-  "_why_consent_reader": "5.2.0+ds.13 (base KI-372, KI-375): DSH keeps the conversation as zstd session logs in its own event format; dsh_consent.py writes a plain copy in the shape the base reads (transcript_of) and keeps the base rule for who spoke (spoken)",
+  "_why_consent_reader": "6.0.0+ds.13 (base KI-372, KI-375): DSH keeps the conversation as zstd session logs in its own event format; dsh_consent.py writes a plain copy in the shape the base reads (transcript_of) and keeps the base rule for who spoke (spoken)",
   "hooks": [],
-  "_why_hooks": "5.0.0 C4V A2 (base KI-240): DSH has no hook events a tool can be attached to (no PreToolUse / PostToolUse / Stop), so there is no hook file doctor could find missing; the checks run after the fact (dsh_audit.py guard / closeout / build) and dsh_dispatch.py before a worker starts",
+  "_why_hooks": "5.0.0 C4V A2 (base KI-240): this variant attaches no hook, so there is no hook file doctor could find missing: DSH has only an experimental hook bridge plug-in, set per user (README, 「hook 橋」); the checks run at the start (dsh_audit.py checkin), before a worker starts (dsh_dispatch.py) and after the fact (dsh_audit.py guard / closeout / build)",
   "rule_files": [
     "AGENTS.md",
     "AGENTS.local.md",

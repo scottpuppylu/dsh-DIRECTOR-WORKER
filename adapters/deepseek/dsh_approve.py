@@ -6,7 +6,7 @@ The user says yes in the DSH chat; the Director runs this tool; nobody pastes a 
          [--snapshot-dir DIR] [--session ID ...] [--project-dir DIR ...] [--log-root DIR] [--cache-root DIR]
          [--events FILE ...] [--read N] [--json]
 
-5.2.0+ds.13 (KI-372): when his message says more than the card's words, or he said something after it, the base stops once
+6.0.0+ds.13 (KI-372): when his message says more than the card's words, or he said something after it, the base stops once
 with READ_FIRST and shows those messages whole: the Director reads them and runs this again with the --read number it
 names (still an approval), or changes the card (it was not). The user does nothing more.
 

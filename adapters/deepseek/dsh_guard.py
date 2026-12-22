@@ -10,7 +10,7 @@ blocks anything by itself.
       [--cwd DIR] [--json]
 
 Only shell commands are classified (--command is one shell line). The rules file's shell rules are used, including the
-secret-file read rules (cat .env, type ~/.ssh/id_rsa, ...); mcp / Write-Edit path rules and the pause allow-list are
+secret-file read rules (cat .env, type ~/.ssh/id_rsa, ...); mcp / Write-Edit path rules are
 not evaluated here. A few always-forbidden git/process patterns from hook_guard.py are built in (reset --hard,
 git clean, bare git stash, branch/tag/worktree delete, killing processes by name).
 
@@ -23,7 +23,7 @@ director session sets DW_SESSION_ROLE=director for the commands it runs and chec
 --write-path. Still advisory: DSH runs the write tools without asking this tool; the after-the-fact check is
 dsh_audit.py guard.
 
-5.2.0+ds.13 (KI-372): a push, a remote or local branch delete and a worktree remove the user agreed to are let through,
+6.0.0+ds.13 (KI-372): a push, a remote or local branch delete and a worktree remove the user agreed to are let through,
 exactly that action and nothing beside it. What he meant is read by the Director, who records it once with
   python -I -X utf8 adapters/deepseek/dsh_consent.py messages       (his messages and their ids)
   python -I -X utf8 adapters/deepseek/dsh_consent.py grant --message ID -- git push origin main
@@ -31,11 +31,17 @@ and this tool asks the base tools/consent.py whether the record covers the comma
 from the DSH log each time. No record, a log that cannot be read, or words of the user nobody has read yet: the rule
 stays, and the line says what is missing. The user is never asked to do anything for it.
 
-An error inside a check (5.2.0+ds.13) is never "clean" and never a stop of everything: HOOK_ERROR names it, a worker
+The pause (6.0.0+ds.13, KI-409) is found by itself: the flag pause_ctl.py on writes in the DIRECTOR folder of the project --cwd is
+in, also from a folder below it and from a worker's worktree (then the DIRECTOR of the main checkout), and in the folder of
+--config; --pause-flag names one more. While it is there a write or a run is refused, exit 2, with who paused, when, why and
+what is still allowed: the base list (reading, git status / log / diff / add / commit, RESUME_STATE.md and TASK_REPORT.md,
+pause_ctl.py status|procs|stop, for the Director pause_ctl.py off) and DW's own DSH checks (OWN_CHECKS).
+
+An error inside a check (6.0.0+ds.13) is never "clean" and never a stop of everything: HOOK_ERROR names it, a worker
 gets exit 2 (this one command is not run), the Director exit 1 (he decides); the next command is checked as usual.
 
 Exit codes: 0 clean, 1 remind (default; one warning line on stdout, the command still runs), 2 block when --mode block
-(or when the pause flag exists: then every command is refused, always). 2 also when the rules file cannot be read.
+(or when the project is paused: then every write and run is refused, always). 2 also when the rules file cannot be read.
 
 Examples:
   python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git push origin main"          (exit 1, one-line reminder)
@@ -54,8 +60,8 @@ GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "-
 RANK = {"deny": 0, "ask": 1, "none": 2}
 MODES = ("remind", "block")
 PROFILES = ("worker", "director")
-PAUSE_REASON = ("every session stops taking new actions; report where you stopped and wait for "
-                "the Director to run pause_ctl.py off")
+# The DSH tools that only look, stop work or record: they go on while the project is paused (KI-409).
+OWN_CHECKS = {"dsh_audit.py", "dsh_guard.py", "dsh_stop.py", "dsh_usage.py", "dsh_doctor.py", "dsh_consent.py", "dsh_setup_check.py"}
 
 
 def tool_file(name):
@@ -70,7 +76,17 @@ def tool_file(name):
 # 5.0.0 C2W (BASE_PULLBACK_B2 section 2): the line is cut into commands and the rules are matched by the base
 # tools/hook_guard.py itself (simple_commands, shell_match with path_candidates, kills_by_name), not by a copy of it
 # here, so a fix in the base parser (here-documents, wrappers, pipes, brace lists, $NAME) reaches this check too.
-_HOOK = []
+_HOOK, _BASE = [], {}
+
+
+def base_module(name):
+    """A base tool as a module, loaded once."""
+    if name not in _BASE:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(f"dsh_guard_{name}", tool_file(f"{name}.py"))
+        _BASE[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_BASE[name])
+    return _BASE[name]
 
 
 def hook_guard():
@@ -224,36 +240,140 @@ def director_env_set():
     return os.environ.get("DW_SESSION_ROLE", "").strip().lower() == "director"
 
 
+def main_checkout(folder):
+    """The folder of the main checkout when FOLDER is in a git repository (a worker's worktree has no DIRECTOR of its own)."""
+    hook = hook_guard()
+    try:
+        shared = hook.common_dir(folder)
+    except hook.GitSilent:
+        import shutil
+        if shutil.which("git"):  # git is there and gave no answer: the one who asked says what is not known
+            raise
+        return None
+    return str(pathlib.Path(shared).parent) if shared else None
+
+
+def flag_of(director):
+    """The pause flag of a DIRECTOR folder; its name is pause_ctl.py's."""
+    return base_module("pause_ctl").flag_of(director)
+
+
+def directors_of(folder, unread=None):
+    """The DIRECTOR folders that rule FOLDER: of the project it is in and of the main checkout of its worktree. When git gives no
+    answer, the second is not known: that goes into the list UNREAD, or is raised without one."""
+    out = []
+    for find in (lambda: folder, lambda: main_checkout(folder)):
+        try:
+            start = find()
+        except hook_guard().GitSilent as error:
+            if unread is None:
+                raise
+            unread += [] if out else [f"NOT_CHECKED whether this project is paused: {error}. Look before you write"]
+            continue
+        state = base_module("notices").home(start) if start else None
+        if state is not None and state.parent not in out:
+            out.append(state.parent)
+    return out
+
+
+def pause_flags(folder, unread=None):
+    return [flag_of(director) for director in directors_of(folder, unread)]
+
+
+def own_check(command, shell):
+    """Whether every command of a line is one of OWN_CHECKS run by Python, with nothing written by the line itself."""
+    hook = hook_guard()
+    if not command or hook.has_redirect(command, shell):
+        return False
+    commands = simple_commands(command, shell)
+    scripts = [next((word for word in rest if word.endswith(".py")), "") for _, rest in commands]
+    return bool(commands) and all(re.fullmatch(r"(?i)py|python[0-9.]*(?:\.exe)?", name) and re.split(r"[\\/]", script)[-1] in OWN_CHECKS
+                                  for (name, _), script in zip(commands, scripts))
+
+
+def pause_allowed(call, data, profile):
+    """The base pause verdict (hook_guard.pause_verdict) on one call, and DW's own DSH checks beside it."""
+    shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
+    return hook_guard().pause_verdict(call, data, profile) or own_check((call.get("tool_input") or {}).get("command"), shell)
+
+
+def calls_of(command, write_paths, shell, cwd):
+    """The command and the files about to be written, as the calls the base hook gets."""
+    session = os.environ.get("DW_SESSION_ID", "")
+    calls = [{"tool_name": "PowerShell" if shell == "powershell" else "Bash", "tool_input": {"command": command}, "cwd": cwd,
+              "session_id": session}] if command else []
+    return calls + [{"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}, "cwd": cwd, "session_id": session}
+                    for path in write_paths]
+
+
+def conversation(consent, reader, cwd, folders):
+    """(the copy of a conversation on record for this project, "") or (None, why there is none to ask). Each is read again
+    from its DSH log first, so what the user said a moment ago counts too."""
+    path, unread = None, {}
+    for book in consent.books(consent.places(cwd, *folders)):
+        fresh = reader.transcript_of(book["session"])
+        path = path or fresh
+        if not fresh:  # 6.0.0+ds.13 (KI-405): with the reader's reason, else nobody but stderr has it
+            unread[book["session"]] = getattr(reader, "why_not", lambda _: "")(book["session"])
+    if path is not None:
+        return path, ""
+    named = ", ".join(session + (f" ({why})" if why else "") for session, why in unread.items())
+    return None, (f"the DSH log of {named} cannot be read now, so the record cannot be checked: "
+                  "run this once more, and ask the user only when it stays so"
+                  if unread else "no words of the user are on record for this: find his message with "
+                  "adapters/deepseek/dsh_consent.py messages, then grant --message ID -- <this command>; when he has "
+                  "said nothing about it, ask him once and record the answer")
+
+
+def own_name(note):
+    return re.sub(r"(?<!dsh_)\bconsent\.py", "adapters/deepseek/dsh_consent.py", note)
+
+
 def consented(command, shell, cwd):
-    """5.2.0+ds.13 (KI-372): (the line with every action the user agreed to taken out, [(action, his words, when)],
-    [why the others are not]) by the base hook_guard.released, which asks consent.py. The records name conversations;
-    each is read again from its DSH log first, so what the user said a moment ago counts too. Raises nothing."""
+    """6.0.0+ds.13 (KI-372): (the line with every action the user agreed to taken out, [(action, his words, when)],
+    [why the others are not]) by the base hook_guard.released, which asks consent.py. Raises nothing."""
     hook = hook_guard()
     try:
         pieces = hook.release_pieces(command, shell, cwd) if command else []
-        actions = [piece[2] for piece in pieces if piece[2]]
-        if not actions:  # nothing that can be released: only the notes about its form
+        if not any(piece[2] for piece in pieces):  # nothing that can be released: only the notes about its form
             return command, [], [piece[3] for piece in pieces if piece[3]]
-        consent, path, unread = hook.load_consent(), None, []
+        consent = hook.load_consent()
         reader = consent.platform_reader()
         if reader is None or not hasattr(reader, "transcript_of"):
             return command, [], ["VARIANT.json names no consent_reader, so the conversation cannot be read"]
-        for book in consent.books(consent.places(cwd, *(action.get("folder") for action in actions))):
-            fresh = reader.transcript_of(book["session"])
-            path = path or fresh
-            unread += [] if fresh else [book["session"]]
+        path, why = conversation(consent, reader, cwd, [piece[2].get("folder") for piece in pieces if piece[2]])
         if path is None:
-            why = (f"the DSH log of {', '.join(unread)} cannot be read now, so the record cannot be checked: "
-                   "run this once more, and ask the user only when it stays so"
-                   if unread else "no words of the user are on record for this: find his message with "
-                   "adapters/deepseek/dsh_consent.py messages, then grant --message ID -- <this command>; when he has "
-                   "said nothing about it, ask him once and record the answer")
             return command, [], [why]
         call = {"cwd": cwd, "session_id": os.environ.get("DW_SESSION_ID", ""), "transcript_path": str(path)}
         line, done, notes = hook.released(call, command, shell)
-        return line, done, [re.sub(r"(?<!dsh_)\bconsent\.py", "adapters/deepseek/dsh_consent.py", note) for note in notes]
+        return line, done, [own_name(note) for note in notes]
     except Exception as error:  # noqa: BLE001 - no release then; the rules below judge the line as it is
         return command, [], [f"the record of the user's words could not be checked ({type(error).__name__}: {error})"[:300]]
+
+
+def agreed_delete(commands, command, cwd):
+    """6.0.0+ds.13: ((command, his words, when), "") when everything the line deletes stands in the list the user answered,
+    else (None, what is missing). Raises nothing."""
+    try:
+        consent = hook_guard().load_consent()
+        reader = consent.platform_reader()
+        if reader is None or not hasattr(reader, "delete_action"):
+            return None, ""
+        action = reader.delete_action(commands, cwd, command)
+        if action is None:
+            return None, ""
+        said = " ".join(command.split())
+        path, why = conversation(consent, reader, cwd, [action["folder"]])
+        if path is not None:
+            call = {"cwd": cwd, "session_id": os.environ.get("DW_SESSION_ID", ""), "transcript_path": str(path)}
+            found, why = consent.check(action, call)
+            if found:
+                return (said, " ".join(found["message"]["text"].split())[:200], found["message"].get("at")), ""
+        why = why.replace("在核准後又有新的提交", "裡面的檔案和核准的時候不一樣")
+        return None, own_name(why) + "；刪檔要先把每個名字列給他看，他回答之後用 grant --context <你列名字的那則> 一起記錄"
+    except Exception as error:  # noqa: BLE001 - not known is never a yes: the rule stays
+        why = str(error) if type(error).__name__ == "NoConsent" else f"({type(error).__name__}: {error})"
+        return None, f"the record for this delete could not be checked: {why}"[:400]
 
 
 def runtime_hits(config, command, write_paths, shell, cwd, home):
@@ -265,12 +385,8 @@ def runtime_hits(config, command, write_paths, shell, cwd, home):
     settings, _ = hook.load_runtime().load_runtime(config)
     rules, problems = hook.danger_rules(settings.get("danger") or {})
     roles = dict(settings.get("roles") or {})
-    calls = [{"tool_name": "PowerShell" if shell == "powershell" else "Bash", "tool_input": {"command": command},
-              "cwd": cwd, "session_id": os.environ.get("DW_SESSION_ID", "")}] if command else []
-    calls += [{"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}, "cwd": cwd,
-               "session_id": os.environ.get("DW_SESSION_ID", "")} for path in write_paths]
     hits = []
-    for call in calls:
+    for call in calls_of(command, write_paths, shell, cwd):
         lines, written, call_cwd, gits = hook.call_facts(call, list(roles.get("write_tools") or []) + ["Write"])
         if hook.is_director(call, roles):
             what = hook.director_write(roles, written, gits, call_cwd, home)
@@ -284,7 +400,7 @@ def runtime_hits(config, command, write_paths, shell, cwd, home):
 
 
 def main(argv=None):
-    """5.2.0+ds.13: check() behind a net: a crash is said (HOOK_ERROR), never exit 0 and never a Python traceback."""
+    """6.0.0+ds.13: check() behind a net: a crash is said (HOOK_ERROR), never exit 0 and never a Python traceback."""
     seen = {}
     try:
         return check(argv, seen)
@@ -318,7 +434,7 @@ def check(argv, seen):
     ap.add_argument("--mode", choices=MODES, default="remind",
                     help="remind (default): exit 1 with one warning; block: exit 2 (still only advisory)")
     ap.add_argument("--profile", choices=PROFILES, default="worker", help="which decision of each rule applies")
-    ap.add_argument("--pause-flag", help="pause flag file (pause_ctl.py on): while it exists every command is refused")
+    ap.add_argument("--pause-flag", help="one more pause flag file to look at (the project's own is found without it)")
     ap.add_argument("--rules", help="rules file (default: guard_rules.json beside this tool)")
     ap.add_argument("--shell", choices=("bash", "powershell", "cmd"),
                     default="powershell" if os.name == "nt" else "bash",
@@ -332,13 +448,24 @@ def check(argv, seen):
     cwd = a.cwd or os.getcwd()
     home = hook_guard().rule_path(str(pathlib.Path.home()), None)
     rules_path = pathlib.Path(a.rules).expanduser() if a.rules else tool_file("guard_rules.json")
-    paused = bool(a.pause_flag) and pathlib.Path(a.pause_flag).expanduser().exists()
+    flags = [pathlib.Path(a.pause_flag).expanduser()] if a.pause_flag else []
+    flags += [flag_of(pathlib.Path(a.config).expanduser().resolve().parent)] if a.config else []
+    unread = []
+    flags += pause_flags(cwd, unread)
+    profile = "director" if a.profile == "director" or director_env_set() else "worker"
+    paused = next((flag for flag in flags if flag.exists()), None)
+    pause_text = None
+    if paused is not None:
+        data = json.loads(rules_path.read_text(encoding="utf-8-sig")) if rules_path.is_file() else None
+        if not all(pause_allowed(call, data, profile) for call in calls_of(a.command, a.write_path, a.shell, cwd)):
+            pause_text = hook_guard().pause_message(base_module("pause_ctl").read_flag(paused), data)
     result = {"tool": "dsh_guard", "version": 1, "advisory": True, "mode": a.mode, "profile": a.profile,
-              "shell": a.shell, "command": a.command, "write_paths": a.write_path, "cwd": cwd, "paused": paused}
+              "shell": a.shell, "command": a.command, "write_paths": a.write_path, "cwd": cwd, "paused": paused is not None,
+              "not_checked": unread}
     exit_code = 0
-    if paused:
-        result.update(hit=True, decision="deny", rule=None, category="pause", reason=PAUSE_REASON,
-                      pause_flag=str(a.pause_flag), exit_code=2)
+    if pause_text:
+        result.update(hit=True, decision="deny", rule=None, category="pause", reason=pause_text,
+                      pause_flag=str(paused), exit_code=2)
         exit_code = 2
     else:
         try:
@@ -351,6 +478,13 @@ def check(argv, seen):
             result["approved"] = [{"action": what, "words": said, "said_at": at} for what, said, at in approved]
         commands = simple_commands(line or "", a.shell)  # 2>&1 joins streams, it is not a redirect
         hits = builtin_hits(commands) + rule_hits(data, commands, cwd, home, a.profile)
+        if any(kind == "delete" for _, _, kind, _ in hits):  # the list the user answered
+            found, why = agreed_delete(commands, a.command, cwd)
+            if found:
+                hits = [hit for hit in hits if hit[2] != "delete"]
+                result.setdefault("approved", []).append(dict(zip(("action", "words", "said_at"), found)))
+            elif why:
+                hits = [(d, rule, kind, f"{text} (not released: {why})" if kind == "delete" else text) for d, rule, kind, text in hits]
         if a.config or a.write_path or director_env_set():  # 4.0.0+ds.9 (D, G): the base runtime checks
             try:
                 extra, problems = runtime_hits(a.config, line, a.write_path, a.shell, cwd, home)
@@ -374,10 +508,12 @@ def check(argv, seen):
             exit_code = result["exit_code"]
     for row in result.get("approved", []) if not a.json else []:
         print(f"NOTE  dsh_guard: the user agreed to `{row['action']}` ({row['said_at']}): {row['words']}")
+    for row in unread if not a.json else []:
+        print(f"NOTE  dsh_guard: {row}")
     if a.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
-    elif paused:
-        print(f"BLOCK  dsh_guard: pause flag {a.pause_flag} exists: {PAUSE_REASON}")
+    elif pause_text:
+        print(f"BLOCK  dsh_guard: {pause_text} (pause flag {paused})")
     elif result["hit"]:
         label = "BLOCK " if a.mode == "block" else "REMIND"
         note = "" if a.mode == "block" else " (advisory: DSH has no hook, the command will run)"

@@ -783,6 +783,32 @@ def session_header(events):
     return {}
 
 
+def keep_whole(home, name, rows):
+    """Write the whole output of a step to <home>/.dw_state/dsh_out/<name>.txt (home: the DIRECTOR folder; the last one of a
+    name replaces the one before) -> its path, or None when there is no such folder or it cannot be written."""
+    if home is None:
+        return None
+    try:
+        path = base_runtime().ready_state_dir(pathlib.Path(home) / ".dw_state") / "dsh_out" / (re.sub(r"[^\w.-]", "_", name) + ".txt")
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
+        return path
+    except OSError:
+        return None
+
+
+def capped(rows, most, home, name, picked=None):
+    """6.0.0+ds.13 (KI-405): the rows to print: all of them, or PICKED (else the first MOST) and a last line that says how many
+    more there are and which file holds everything. With no file nothing is left out."""
+    picked = list(rows[:most]) if picked is None else picked
+    if len(picked) >= len(rows):
+        return rows
+    path = keep_whole(home, name, rows)
+    if path is None:
+        return rows
+    return picked + [f"  還有 {len(rows) - len(picked)} 行；全文：{path}"]
+
+
 MOVED = {"--temp-env": "temp WORK_DIR", "--worker-worktree": "open REPO --order WO", "--cwd-check": "cwd WS",
          "--worktree-status": "status DIR"}
 

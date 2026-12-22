@@ -8,10 +8,13 @@ every time it starts a worker, and calls `subagent` only after it printed GO:
          [--base REF] [--root DIR] [--brief BRIEF.md] [--snapshot DIR] [--timeout S] [--tools-dir DIR]
          [--pause-flag F] [--rounds OLD NEW ...] [--config director_work.json] [--usage-file F] [--heavy]
 
+The check-in comes first (6.0.0+ds.13, KI-405): `dsh_audit.py checkin` prints the reminders that wait for the Director, so they
+arrive also when nobody ran closeout. It never stops a dispatch; when it could not look it says NOT_CHECKED and why.
+
 4.0.0 gates first (DSH has no hook, so these stand in for the base PreToolUse / UserPromptSubmit hooks; each blocked
 case prints its reason and a NEXT line):
-  0. pause   (N1) the pause flag exists: --pause-flag, else PAUSE in the DIRECTOR folder of the order (the folder above
-             orders/, or the order's own folder). Nothing new starts while paused.
+  0. pause   (N1) the pause flag exists: --pause-flag, or the one pause_ctl.py on writes in the DIRECTOR folder of the
+             order (the folder above orders/, or the order's own folder). Nothing new starts while paused.
   1. lang    (P-LANG) --prompt is the dispatch prompt (the text pasted into `subagent`); its first non-empty line
              must be `LANG: <language>`. No --prompt, an unreadable prompt or no LANG line blocks. The LOG line
              carries lang=.
@@ -25,6 +28,9 @@ case prints its reason and a NEXT line):
 Then, each as its own process with a time limit, reading only their exit codes and output lines:
   4. tools/spec_gate.py check --brief BRIEF   the spec gate (BRIEF.md found as gate_check.py --hash finds it:
                                               beside the order, or DIRECTOR/BRIEF.md for an order in orders/)
+  -  tools/dispatch_check.py --order ORDER --dup <its title> --review-request PROMPT   reminders only: what is there already
+                                              (attached to the order, so before the hash), an order number that is taken,
+                                              similar open work, a verdict in a review request (6.0.0+ds.13)
   5. tools/gate_check.py --hash ORDER         the order hash and its DISPATCH line (gate_check runs the spec gate
                                               again; with --snapshot it keeps the order for --order-history)
   6. with --repo: tools/worktree.py open REPO --order <WO-ID>   one isolated worktree for this worker (it runs the
@@ -40,8 +46,8 @@ Prints the steps, then
 or
   DSH_DISPATCH: BLOCKED step=<order|pause|lang|rounds|usage|spec_gate|hash|worktree> reason=<...>
   NEXT: <what to do before trying again>
-Exit 0 GO, 1 BLOCKED, 2 usage error. Standard library only; writes nothing itself (step 2 with --snapshot and step 3
-write what those tools write).
+Exit 0 GO, 1 BLOCKED, 2 usage error. Standard library only. An output that is cut says how many lines more there are and which
+file below <DIRECTOR>/.dw_state/dsh_out holds all of them; else only the tools of the steps write something.
 
 This is a guard against slips, not a security boundary: DSH can still call `subagent` without running this tool, and
 an agent can run `spec_gate.py approve` itself (on Claude Code a hook blocks that; DSH has none). The checks after the
@@ -49,8 +55,10 @@ fact catch a dispatch with no DISPATCH line: `dispatch_check.py --log` and `gate
 and the `dsh_audit.py build` log has every subagent call of the session (tool=subagent).
 """
 import argparse
+import glob
 import importlib.util
 import math
+import os
 import pathlib
 import re
 import subprocess
@@ -114,12 +122,50 @@ NEXT_STEP = {
 }
 
 
-def shown(out, last=12):
-    """The last lines of a base tool's output, and every reminder or warning above them (5.2.0+ds.13: the base reminds in the
-    middle of its output, for example of work that is already there, KI-340; cut off, the Director never saw it)."""
+def shown(out, home, name, last=12):
+    """The last lines of a base tool's output, and every reminder or warning above them (6.0.0+ds.13: the base reminds in the
+    middle of its output, for example of work that is already there, KI-340; cut off, the Director never saw it). What is
+    left out is counted, with the file that has it all (6.0.0+ds.13, KI-405)."""
     rows = out.strip().splitlines()
     above = [row for row in rows[:-last] if row.lstrip().startswith(("~", "WARN", "NOTE", "REMIND", "HINT"))]
-    return ["  " + row for row in above[-12:] + rows[-last:]]
+    return load(HERE, "dsh_session").capped(["  " + row for row in rows], last, home, name,
+                                            ["  " + row for row in above[-12:] + rows[-last:]])
+
+
+def checkin(py, a, home):
+    """The lines of dsh_audit.py checkin for this project: said on top of every dispatch, never a reason to stop one."""
+    config = a.config or next((str(home / name) for name in ("director_work.json",) if (home / name).is_file()), None)
+    code, out = run(py + [str(HERE / "dsh_audit.py"), "checkin", "--cwd", os.getcwd()] + (["--config", config] if config else []), a.timeout)
+    rows = out.strip().splitlines()
+    if rows and rows[0].startswith("CHECKIN: "):
+        return rows
+    return [f"CHECKIN: NOT_CHECKED dsh_audit.py checkin gave no result (exit={code}): {' '.join(rows[-1:])[:200]}"]
+
+
+SUMMARY = re.compile(r"^(?:[A-Z_]+: (?:OK|WARN)\b|ORDER_(?:NOT_)?LOOKED_AT: )")  # the base's own closing lines, no reminders
+
+
+def dispatch_words(py, tools, order, text, a):
+    """6.0.0+ds.13 (KI-405): the lines of the base dispatch_check.py on this order, its prompt and the open work. Reminders: the
+    Director reads them and decides; nothing here blocks, and a check that did not run is said."""
+    if not (tools / "dispatch_check.py").is_file():
+        return [f"STEP dispatch_check: NOT_CHECKED no dispatch_check.py in {tools}"]
+    home = director_folder(order)
+    title = next((line.lstrip("# ").strip() for line in text.splitlines() if line.startswith("# ")), "")
+    cmd = py + [str(tools / "dispatch_check.py"), "--order", str(order), "--review-request", str(a.prompt)]
+    cmd += ["--config", a.config] if a.config else []
+    if title and not ORDER_ID.match(title):  # a bare number says nothing about the work
+        cmd += ["--dup", title, "--resume", str(pathlib.Path(glob.escape(str(home))) / "**" / "RESUME_STATE.md")] \
+            + (["--repo", a.repo] if a.repo else [])
+    code, out = run(cmd, a.timeout)
+    rows = [row for row in out.splitlines() if row.strip() and not SUMMARY.match(row)]
+    kinds = {}
+    for row in rows:  # one of each kind first: three lines about one prompt do not hide that the work is already open
+        kinds.setdefault(" ".join(re.findall(r"\b[A-Z][A-Z_]{2,}\b", row)[:2]), row)
+    picked = [*kinds.values(), *(row for row in rows if row not in kinds.values())][:3]
+    state = "NOT_CHECKED" if code not in (0, 1) else "REMIND" if rows else "OK"
+    return [f"STEP dispatch_check: {state} exit={code} (the fields and checks of the order are gate_check.py --order's)"] \
+        + load(HERE, "dsh_session").capped(["  " + row.strip() for row in rows], 3, home, order.stem + "-dispatch_check", ["  " + row.strip() for row in picked])
 
 
 def blocked(step, reason, lines):
@@ -188,7 +234,11 @@ def dispatch(a):
         return blocked("order", f"cannot_read:{type(error).__name__}", lines)
     py = [sys.executable, "-I", "-X", "utf8"]
 
-    flag = pathlib.Path(a.pause_flag) if a.pause_flag else director_folder(order) / "PAUSE"
+    home = director_folder(order)
+    lines += checkin(py, a, home)
+    own = load(HERE, "dsh_guard").flag_of(home)
+    given = pathlib.Path(a.pause_flag) if a.pause_flag else own
+    flag = given if given.exists() else own  # --pause-flag adds one, it never hides the project's own
     if flag.exists():
         try:
             why = flag.read_text(encoding="utf-8", errors="replace").strip().splitlines()[:1]
@@ -213,7 +263,7 @@ def dispatch(a):
     if a.rounds:
         code, out = run(py + [str(tools / "round_check.py"), "--across"] + [str(r) for r in a.rounds], a.timeout)
         lines.append(f"STEP rounds: {status(code)} exit={code}")
-        lines += shown(out)
+        lines += shown(out, home, order.stem + "-rounds")
         if status(code) != "PASS":
             return blocked("rounds", f"{status(code)} exit={code} (round_check --across: a 4th round with no "
                                      "root-cause study, or no RESUME_STATE)", lines)
@@ -227,7 +277,7 @@ def dispatch(a):
     state = USAGE_STATE.findall(out)
     state = state[-1] if state else None
     lines.append(f"STEP usage: {state or 'INVALID'} exit={code} heavy={'yes' if heavy else 'no'} ({basis})")
-    lines += ["  " + line for line in out.strip().splitlines()[-6:]]
+    lines += shown(out, home, order.stem + "-usage", 6)
     if code is None or state in (None, "INVALID") or (code != 0 and state != "STOP"):
         return blocked("usage", f"usage_line gave no result (exit={code}); fix --config / --usage-file", lines)
     if state == "STOP" and heavy:
@@ -238,16 +288,18 @@ def dispatch(a):
     code, out = run(py + [str(tools / "spec_gate.py"), "check", "--brief", str(brief)]
                     + (["--snapshot-dir", a.brief_snapshots] if a.brief_snapshots else []), a.timeout)
     lines.append(f"STEP spec_gate: {status(code)} exit={code}")
-    lines += shown(out)
+    lines += shown(out, home, order.stem + "-spec_gate")
     if status(code) != "PASS":
         return blocked("spec_gate", f"{status(code)} exit={code} (talk the spec through; when the user has said yes "
                                     "in the chat, the Director runs adapters/deepseek/dsh_approve.py)", lines)
+
+    lines += dispatch_words(py, tools, order, text, a)
 
     code, out = run(py + [str(tools / "gate_check.py"), "--hash", str(order), "--brief", str(brief)]
                     + (["--snapshot", a.snapshot] if a.snapshot else []), a.timeout)
     found = DISPATCH_LINE.findall(out)
     lines.append(f"STEP hash: {status(code)} exit={code} dispatch_lines={len(found)}")
-    lines += shown(out)
+    lines += shown(out, home, order.stem + "-hash")
     if status(code) != "PASS":
         return blocked("hash", f"{status(code)} exit={code}", lines)
     if len(found) != 1:
@@ -263,7 +315,7 @@ def dispatch(a):
         code, out = run(cmd, a.timeout)
         made = WORKTREE_LINE.findall(out)
         lines.append(f"STEP worktree: {status(code)} exit={code}")
-        lines += shown(out)
+        lines += shown(out, home, order.stem + "-worktree")
         if status(code) != "PASS":
             return blocked("worktree", f"{status(code)} exit={code}", lines)
         if len(made) != 1:

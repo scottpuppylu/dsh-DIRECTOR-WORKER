@@ -95,13 +95,13 @@ closeout (4.0.0+ds.9, N2 / N13 / N16 / N17 and P-LANG) is the closing check. DSH
 hook bridge plug-in needs user-level settings: not used, NOT_VERIFIED; see README), so it runs by discipline, after the fact, and stops
 nothing while an agent works. It takes the last reply (the newest root session of the filters, or --message-file FILE
 / - for a reply not in a log yet), builds the same stdin JSON a Claude Code Stop hook gets (session_id, cwd,
-hook_event_name Stop, stop_hook_active false, last_assistant_message; since 5.2.0+ds.13 transcript_path too, a plain copy
+hook_event_name Stop, stop_hook_active false, last_assistant_message; since 6.0.0+ds.13 transcript_path too, a plain copy
 of the checked session made by dsh_consent.py, and agent_id for a subagent's reply) and runs the base stop_gate.py --hook stop
 --hook-format json on it, then the base lang_check.py on the reply (--po for a root session or --message-file; --po /
 --not-po override). Since 4.0.0+ds.9 it also runs guard (below) with the same --config on the session whose reply it
 checks and that session's subagents only (not on every other log the filters match: older rounds, other projects),
 the reply's root session counted as the Director when the reply goes to the PO (--director / --root-director add more):
-`STEP guard: OK|ERROR|SKIP|INVALID`. Since 5.2.0+ds.13 it also hands out what waits for the Director in the project's box
+`STEP guard: OK|ERROR|SKIP|INVALID`. Since 6.0.0+ds.13 it also hands out what waits for the Director in the project's box
 (tools/notices.py): `REMINDER` lines, for example what the user said after REQUESTS.md was last kept (KI-375) or a
 request that did not reach the delivered version (KI-347). DSH has no hook that could give them to the model; the output
 of this command is a tool result, which the model reads, and only what was printed here is marked as given. A reminder
@@ -124,7 +124,7 @@ same director_work.json: runtime.danger rules D01-D06 on every shell / write cal
 (runtime.roles.write_tools, git commits and pushes) as DW6. One `✗ ERROR DANGER [Dxx]` / `✗ ERROR DIRECTOR_WRITE
 [DW6]` line each (file names only), then DSH_GUARD; exit 1 when it found one, 0 none, 2 NOT_RUN. It reports what
 already ran; DSH_GUARD cannot undo it.
-5.2.0+ds.13: `CHECKED` / `NOT_CHECKED` say what was looked at and what was not (KI-348: tools whose calls no rule reads,
+6.0.0+ds.13: `CHECKED` / `NOT_CHECKED` say what was looked at and what was not (KI-348: tools whose calls no rule reads,
 run_code with computed paths, calls the check failed on). No session at all is NOT_RUN (exit 2), not a pass. A push or
 delete the user agreed to (dsh_consent.py grant, asked for by dsh_guard.py right before it ran) is no DW6; one that ran
 with no such record is listed as `~ WARN CONSENT_NOT_ON_RECORD`, and a subagent that recorded the user's words itself
@@ -149,6 +149,7 @@ import pathlib
 import re
 import shlex
 import sys
+import time
 
 
 def tool_file(name):
@@ -170,6 +171,15 @@ def load_local(name):
     return module
 
 
+def some(rows, most, where):
+    """6.0.0+ds.13 (KI-405): the first MOST rows and a line that says how many more there are and where; WHERE None: all rows."""
+    rows = list(rows)
+    if where is None or len(rows) <= most + 1:
+        return rows
+    return rows[:most] + [f"還有 {len(rows) - most} 則沒有列出；{where}"]
+
+
+SEE_JSON = "加 --json 看全部"
 dsh = load_local("dsh_session")
 audit = load_local("audit_log")
 
@@ -644,10 +654,8 @@ def cmd_build(args):
               f"events={session['events']} lines={session['lines']}")
     print(f"WROTE {summary['out']} sha256={summary['sha256']} head_seq={summary['head_seq']} "
           f"head_hash={summary['head_hash']}")
-    for warning in warnings[:8]:
+    for warning in some(warnings, 8, SEE_JSON):
         print(f"  ~ {warning}")
-    if len(warnings) > 8:
-        print(f"  ~ ... {len(warnings) - 8} more warning(s); see --json")
     return 0
 
 
@@ -955,7 +963,7 @@ def summary_line(result):
 
 
 def nothing_matched(result):
-    """5.2.0+ds.13 (KI-348): True, with the reason printed, when no session passed the filters: 0 looked at is no pass."""
+    """6.0.0+ds.13 (KI-348): True, with the reason printed, when no session passed the filters: 0 looked at is no pass."""
     if result["matched"]:
         return False
     print("NOT_RUN no session matches the filters, so nothing was checked (this is not a pass); check --session, "
@@ -1001,10 +1009,8 @@ def cmd_loops(args):
     print(f"DSH_LOOPS sessions={result['sessions']} calls={result['calls']} findings={result['findings_total']} "
           + " ".join(f"{name}={count}" for name, count in result["counts"].items())
           + (f" out={args.out}" if args.out else ""))
-    for warning in result["warnings"][:8]:
+    for warning in some(result["warnings"], 8, SEE_JSON):
         print(f"  ~ {warning}")
-    if len(result["warnings"]) > 8:
-        print(f"  ~ ... {len(result['warnings']) - 8} more warning(s); see --json")
     return 1 if result["findings_total"] else 0
 
 
@@ -1069,7 +1075,7 @@ def cmd_inject(args):
     print((f"DSH_INJECT: FOUND {result['findings_total']} ({detail})" if result["findings_total"] else "DSH_INJECT: NONE")
           + f" sessions={result['sessions']} calls={result['calls']} outputs={result['outputs_scanned']}"
           + " (warning only: what a tool brought back is data, not orders)")
-    for warning in result["warnings"][:8]:
+    for warning in some(result["warnings"], 8, SEE_JSON):
         print(f"  ~ {warning}")
     return 1 if result["findings_total"] else 0
 
@@ -1366,7 +1372,7 @@ def cmd_reads(args):
         print(f"READS {row['reads']:>5}x {human_bytes(row['bytes']):>8} {row['path']}")
     print(f"DSH_READS sessions={result['sessions']} calls={result['calls']} reads={result['reads']} "
           f"paths={result['paths']} unparsed={result['unparsed']} (prints paths: keep this output local)")
-    for warning in result["warnings"][:8]:
+    for warning in some(result["warnings"], 8, SEE_JSON):
         print(f"  ~ {warning}")
     return 0
 
@@ -1441,7 +1447,7 @@ def cmd_wakes(args):
         tail = "no wake was scheduled in these logs, so the schedule_create wake is still 未實測 (NOT_VERIFIED)"
     print(f"DSH_WAKES sessions={result['sessions']} schedule_calls={len(result['calls'])} "
           f"schedule_create={result['schedule_create']}: {tail}")
-    for warning in result["warnings"][:8]:
+    for warning in some(result["warnings"], 8, SEE_JSON):
         print(f"  ~ {warning}")
     return 0
 
@@ -1498,7 +1504,7 @@ def last_reply(events):
     return None, None
 
 
-def closeout_target(args, warnings, skipped):
+def closeout_target(args, warnings, skipped, checkin=False):
     """{"session_id", "agent_id", "worker", "cwd", "text", "ms", "picked"} of the reply to check: --message-file, else
     the selected session's last reply. Several sessions: the latest reply of a root (Director) session, else of any
     (named in "picked"). Raises DshError when there is no reply to check."""
@@ -1513,11 +1519,11 @@ def closeout_target(args, warnings, skipped):
     found = []
     for header_id, agent_id, events in event_sources(args, warnings, skipped):
         text, ms = last_reply(events)
-        if text is None:
+        if text is None and not checkin:
             continue
         _, cwd, _, worker, _ = header_info(events, header_id)
         found.append({"session_id": header_id, "agent_id": agent_id, "worker": worker, "cwd": cwd or os.getcwd(),
-                      "events": events, "text": text, "ms": ms if isinstance(ms, (int, float)) else -1, "picked": None})
+                      "events": events, "text": text or "", "ms": ms if isinstance(ms, (int, float)) else -1, "picked": None})
     if not found:
         raise dsh.DshError("no session with a written assistant reply matches the filters")
     roots = [item for item in found if not item["worker"]] or found
@@ -1565,6 +1571,29 @@ def stop_verdict(code, lines, err):
     return "INVALID", f"stop_gate.py exit {code}, no verdict: {(err or ' '.join(lines))[-300:]}"
 
 
+def verdict_line(line):
+    """Whether a line of stop_gate.py is its verdict (stop_verdict reads those), not something beside it."""
+    return bool(STOP_STATE.match(line)) or line.startswith("~ WARN STOP_GATE_CONFIG")
+
+
+def opened(lines):
+    """The lines of a base hook with an answer in hook JSON opened: its additionalContext / systemMessage are lines like any
+    other here, where the model reads what is printed. A decision (block) stays as it is for stop_verdict."""
+    out = []
+    for line in lines:
+        try:
+            data = json.loads(line) if line.lstrip().startswith("{") else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or data.get("decision") == "block":
+            out.append(line)
+            continue
+        own = data.get("hookSpecificOutput") if isinstance(data.get("hookSpecificOutput"), dict) else {}
+        said = [text for text in (own.get("additionalContext"), data.get("systemMessage")) if isinstance(text, str)]
+        out += [row for text in dict.fromkeys(said) for row in text.splitlines()] or [line]
+    return out
+
+
 SCOPE_DEPTH = 8  # subagent levels closeout follows below the checked session (DSH delegationDepth is far less)
 
 
@@ -1586,7 +1615,7 @@ def child_ids(session_id, events, rows, catalog):
 
 
 def chat_copy(target, warnings):
-    """5.2.0+ds.13: the path of the plain copy of the checked conversation (dsh_consent.export), or None with a warning: the
+    """6.0.0+ds.13: the path of the plain copy of the checked conversation (dsh_consent.export), or None with a warning: the
     base checks then say what they could not read, and closeout goes on."""
     if not target.get("events"):
         return None
@@ -1609,17 +1638,30 @@ def role_env(config):
 
 
 def box_texts(config, session, seen_text):
-    """5.2.0+ds.13 (KI-359): ([text], done) of the reminders that wait for this session in the project's box; done() marks
-    them as given and is called only after they were printed. What the STEP line shows already is not said twice."""
+    """6.0.0+ds.13 (KI-359): ([(source, text)], given) of the reminders that wait for this session in the project's box;
+    given(sources) marks them and is called only after they were printed. What the STEP line shows already is not said
+    twice: it is marked with whatever is printed."""
     try:
         notices = load_local("notices")
         _, folder = load_local("hook_guard").load_runtime().load_runtime(config)
         state = notices.home(folder) or folder / ".dw_state"
         rows = notices.waiting(state, session, 20)
     except Exception as error:  # noqa: BLE001
-        return [f"BOX_UNREADABLE the reminders of this project could not be read ({type(error).__name__})"], lambda: None
-    texts = [text for source, text in rows if not (source.startswith("stop:") and text.split("：", 1)[-1].strip() in seen_text)]
-    return texts, lambda: notices.given(state, session, [source for source, _ in rows]) if rows else None
+        return [("", f"BOX_UNREADABLE the reminders of this project could not be read ({type(error).__name__})")], lambda sources: None
+    twice = [source for source, text in rows if source.startswith("stop:") and text.split("：", 1)[-1].strip() in seen_text]
+    return [row for row in rows if row[0] not in twice], \
+        lambda sources: notices.given(state, session, [*twice, *sources]) if twice or sources else None
+
+
+def state_home(config, cwd):
+    """The DIRECTOR folder whose .dw_state keeps this project's state (the one of CONFIG, else of the project CWD is in), or None."""
+    try:
+        notices = load_local("notices")
+        folder = pathlib.Path(config).resolve().parent if config else None
+        state = notices.home(folder or cwd)
+        return state.parent if state else folder
+    except Exception:  # noqa: BLE001 - then nothing is cut
+        return None
 
 
 def closeout_scope(args, target_id, warnings, skipped):
@@ -1673,7 +1715,7 @@ def closeout_guard(args, po, target):
         return "INVALID", [], f"config: {error}", []
     except (dsh.DshError, dsh.NodeMissing) as error:
         return "INVALID", [], str(error), []
-    except Exception as error:  # noqa: BLE001 - 5.2.0+ds.13: a broken check is no pass, and the other steps still report
+    except Exception as error:  # noqa: BLE001 - 6.0.0+ds.13: a broken check is no pass, and the other steps still report
         return "INVALID", [], f"guard broke ({type(error).__name__}: {error})"[:300], []
     counts = result["counts"]
     scope = f" scope={target['session_id']}+{len(sources) - 1}" if sources is not None else ""
@@ -1684,13 +1726,15 @@ def closeout_guard(args, po, target):
     return state, result["findings"], note, guard_lines_of(result)
 
 
-def closeout(args):
-    """The closeout result dict (raises DshError / NodeMissing when the logs cannot be read)."""
+def closeout(args, checkin=False):
+    """The closeout result dict (raises DshError / NodeMissing when the logs cannot be read). checkin (6.0.0+ds.13): the same look
+    while the work goes on: the reply may be missing, and stop_gate.py is told it has blocked already, so it reminds and the
+    one block of the real closing is still there."""
     warnings, skipped = [], []
-    target = closeout_target(args, warnings, skipped)
+    target = closeout_target(args, warnings, skipped, checkin)
     po = (not target["worker"]) if args.po is None else args.po
     call = {"session_id": target["session_id"], "cwd": target["cwd"], "hook_event_name": "Stop",
-            "stop_hook_active": False, "last_assistant_message": target["text"]}
+            "stop_hook_active": checkin, "last_assistant_message": target["text"]}
     copy = chat_copy(target, warnings)
     call.update({"transcript_path": copy} if copy else {})
     call.update({"agent_id": str(target["agent_id"] or target["session_id"])} if target["worker"] else {})
@@ -1699,8 +1743,10 @@ def closeout(args):
     argv += ["--now", args.now] if args.now else []
     code, lines, err = run_base("stop_gate.py", argv, json.dumps(call, ensure_ascii=False),
                                 role_env(args.config) if po and not target["worker"] else None)
+    lines = opened(lines)
     stop_state, stop_why = stop_verdict(code, lines, err)
-    notes = [line for line in lines if line.startswith("~ ")]
+    notes = [line for line in lines if line.strip() and not verdict_line(line)]
+    notes = [line for line in notes if not (stop_state in ("BLOCK", "REPEAT") and line.lstrip().startswith("{"))]
     lines_of_stop = lines
     argv = ["-"] + (["--po"] if po else []) + (["--config", args.config] if args.config else [])
     code, lines, err = run_base("lang_check.py", argv, target["text"])
@@ -1711,7 +1757,9 @@ def closeout(args):
         lang_state, lang_line = "INVALID", f"lang_check.py exit {code}: {(err or ' '.join(lines))[-300:]}"
     elif code == 1:
         lang_state = "ERROR"
-    lang_notes = [line.strip() for line in lines if line.lstrip().startswith(("~ WARN", "✗ ERROR"))]
+    lang_notes = [line.strip() for line in lines if line.strip() and line != lang_line]
+    if checkin and not target["text"].strip():
+        lang_state, lang_line, lang_notes = "SKIP", "no reply yet", []
     guard_state, guard_rows, guard_note, guard_lines = closeout_guard(args, po, target)
     failed = stop_state in ("BLOCK", "REPEAT") or lang_state == "ERROR" or guard_state == "ERROR"
     verdict = "FAIL" if failed else ("INVALID" if "INVALID" in (stop_state, lang_state, guard_state) else "PASS")
@@ -1719,7 +1767,7 @@ def closeout(args):
     if stop_state in ("BLOCK", "REPEAT"):
         nexts += [CLOSEOUT_NEXT[rule] for rule in ("N16", "N17") if f"{rule}:" in stop_why]
         nexts += [CLOSEOUT_NEXT["repeat"]] if stop_state == "REPEAT" else []
-    if "N13:" in stop_why:  # 5.2.0: only reminds
+    if "N13:" in stop_why:  # 6.0.0: only reminds
         nexts.append(CLOSEOUT_NEXT["N13"])
     if "N2:" in stop_why and stop_state in ("REMIND", "BLOCK", "REPEAT"):
         nexts.append(CLOSEOUT_NEXT["N2"])
@@ -1729,11 +1777,11 @@ def closeout(args):
         nexts.append(CLOSEOUT_NEXT["guard" if guard_state == "ERROR" else "guard_skip"])
     if any("CONSENT_NOT_ON_RECORD" in line for line in guard_lines):
         nexts.append(CLOSEOUT_NEXT["consent"])
-    reminders, given = ([], lambda: None) if target["worker"] else \
+    reminders, given = ([], lambda sources: None) if target["worker"] else \
         box_texts(args.config, target["session_id"], stop_why + "\n" + "\n".join(lines_of_stop))
     if not copy:
-        guard_lines = guard_lines + ["NOT_CHECKED closeout: 這次沒有對話紀錄可讀，沒有查使用者後來說的話、也沒有拿實際輸出核對；"
-                                     "加 --session <這個對話的編號>"]
+        guard_lines = ["NOT_CHECKED closeout: 這次沒有對話紀錄可讀，沒有查使用者後來說的話、也沒有拿實際輸出核對；"
+                       "加 --session <這個對話的編號>"] + guard_lines
     return {"tool": TOOL, "command": "closeout", "version": CLOSEOUT_VERSION, "verdict": verdict,
             "session_id": target["session_id"], "agent_id": target["agent_id"], "po": po,
             "reply_chars": len(target["text"]), "at": dsh.iso_from_ms(target["ms"]) if target["ms"] not in (None, -1)
@@ -1741,7 +1789,27 @@ def closeout(args):
             "stop_gate": {"state": stop_state, "why": stop_why, "notes": notes},
             "lang": {"state": lang_state, "line": lang_line, "notes": lang_notes},
             "guard": {"state": guard_state, "note": guard_note, "findings": guard_rows, "lines": guard_lines},
-            "reminders": reminders, "_given": given, "next": nexts, "warnings": warnings, "skipped": skipped}
+            "reminders": [text for _, text in reminders], "_rows": reminders, "_given": given, "_target": target,
+            "next": nexts, "warnings": warnings, "skipped": skipped}
+
+
+def finding_line(row):
+    detail = f"target={row['target']}" if row["kind"] == "DIRECTOR_WRITE" else row["what"]
+    return f"✗ ERROR {row['kind']} [{row['rule']}] {detail} session={row['session_id']} call={row['call']}"
+
+
+def closeout_lines(result, where):
+    """The lines of closeout above its reminders; WHERE None: nothing left out, else how the rest is found."""
+    out = [f"CLOSEOUT session={result['session_id']} agent={result['agent_id'] or '-'} "
+           f"po={'yes' if result['po'] else 'no'} reply_chars={result['reply_chars']} at={result['at'] or '-'}"]
+    out += [f"  ~ NOTE {result['picked']}"] if result["picked"] else []
+    for step, line, groups in (("stop_gate", result["stop_gate"]["why"], [(result["stop_gate"]["notes"], 12)]),
+                               ("lang", result["lang"]["line"], [(result["lang"]["notes"], 5)]),
+                               ("guard", result["guard"]["note"], [([finding_line(row) for row in result["guard"]["findings"]], 5),
+                                                                   (result["guard"]["lines"], 12)])):
+        out.append(f"STEP {step}: {result[step]['state']} {line}".rstrip())
+        out += [f"  {row}" for rows, most in groups for row in some(rows, most, where)]
+    return out + [f"  ~ {warning}" for warning in some(result["warnings"], 8, where)]
 
 
 def cmd_closeout(args):
@@ -1751,39 +1819,154 @@ def cmd_closeout(args):
         print(f"NOT_RUN {error}")
         print("CLOSEOUT: INVALID nothing checked")
         return 2
-    given = result.pop("_given")
+    given, rows, target = result.pop("_given"), result.pop("_rows"), result.pop("_target")
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:
-        print(f"CLOSEOUT session={result['session_id']} agent={result['agent_id'] or '-'} "
-              f"po={'yes' if result['po'] else 'no'} reply_chars={result['reply_chars']} at={result['at'] or '-'}")
-        if result["picked"]:
-            print(f"  ~ NOTE {result['picked']}")
-        print(f"STEP stop_gate: {result['stop_gate']['state']} {result['stop_gate']['why']}".rstrip())
-        for line in result["stop_gate"]["notes"]:
-            print(f"  {line}")
-        print(f"STEP lang: {result['lang']['state']} {result['lang']['line']}".rstrip())
-        for line in result["lang"]["notes"][:5]:
-            print(f"  {line}")
-        print(f"STEP guard: {result['guard']['state']} {result['guard']['note']}".rstrip())
-        for row in result["guard"]["findings"][:5]:
-            detail = f"target={row['target']}" if row["kind"] == "DIRECTOR_WRITE" else row["what"]
-            print(f"  ✗ ERROR {row['kind']} [{row['rule']}] {detail} session={row['session_id']} call={row['call']}")
-        for line in result["guard"]["lines"][:12]:
-            print(f"  {line}")
+        whole = closeout_lines(result, None)
+        lines = whole
+        if len(closeout_lines(result, "")) < len(whole):
+            path = dsh.keep_whole(state_home(args.config, target["cwd"]), f"closeout-{result['session_id'][-12:]}", whole)
+            lines = closeout_lines(result, f"全文：{path}") if path else whole
+        for line in lines:
+            print(line)
         for text in result["reminders"]:
             print(f"REMINDER {text}")
         for line in result["next"]:
             print(f"NEXT: {line}")
-        for warning in result["warnings"][:8]:
-            print(f"  ~ {warning}")
         print(f"CLOSEOUT: {result['verdict']} (after the fact: DSH has no hook, nothing was stopped while it ran)")
     sys.stdout.flush()
     try:
-        given()  # printed first, marked as given after it
+        given([source for source, _ in rows])  # printed first, marked as given after it
     except Exception as error:  # noqa: BLE001 - shown again next time, no reason to fail the closeout
         print(f"~ WARN BOX_NOT_UPDATED the reminders above will be shown again ({type(error).__name__})", file=sys.stderr)
     return {"PASS": 0, "FAIL": 1}.get(result["verdict"], 2)
+
+
+# ---------------------------------------------------------------- checkin (6.0.0+ds.13, KI-405)
+
+CHECKIN_SHOWN = 3  # reminders at one time; the rest is counted, kept in a file and comes the next time
+CHECKIN_WIDTH = 400
+CHECKIN_FILE = "dsh_checkin.json"  # what each conversation was told already
+CLOSEOUT_CALL = re.compile(r"dsh_audit\.py\b[^|;&\n]*?\bcloseout\b")
+
+
+def round_without_closeout(events):
+    """The time of the last finished round of this conversation when it used tools and never ran closeout, else None. A round:
+    from one message the user typed in the DSH window to the next. Facts of the log only."""
+    typed = []
+    for number, event in enumerate(events):
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        source = data.get("source") if isinstance(data.get("source"), dict) else {}
+        if event.get("type") == "user/message" and source.get("kind") == "user" and source.get("rpcId"):
+            typed.append(number)
+    if len(typed) < 2:
+        return None
+    calls = [event for event in events[typed[-2]:typed[-1]] if event.get("type") in ("tool/ptc-dispatch", "tool/call")]
+    ran = any(CLOSEOUT_CALL.search(text_of((event.get("data") or {}).get("arguments"))) for event in calls)
+    return dsh.iso_from_ms(events[typed[-2]].get("time")) if calls and not ran else None
+
+
+def last_compaction(events):
+    """The time (ms) of the last compaction that worked, or 0: what was said before it is gone from the conversation."""
+    return max((dsh.event_time_ms(event) or 0 for event in events
+                if event.get("type") == "compaction/end" and not (event.get("data") or {}).get("error")), default=0)
+
+
+def checkin_items(result, rows):
+    """[(rank, text, box source or None)], the most urgent first: broken rules and checks that did not run, then what stands in
+    the way of the next closing, then the project's box, then notes. Open work left (N16) is no reminder here: it goes on."""
+    items = [(0, finding_line(row), None) for row in result["guard"]["findings"]]
+    items += [(0, f"NOT_CHECKED {step}: {why}", None) for step, why in (
+        ("stop_gate", result["stop_gate"]["why"]), ("lang", result["lang"]["line"]), ("guard", result["guard"]["note"]))
+        if result[step]["state"] == "INVALID"]
+    items += [(1, line, None) for line in result["guard"]["lines"] if line.startswith("~ WARN")]
+    at = round_without_closeout(result["_target"].get("events") or [])
+    if at:
+        items.append((1, f"上一輪沒有跑收工檢查（{at} 開始的那一輪）：那一輪的提醒現在才看得到；這一輪收工前一定要跑 "
+                         f"adapters/deepseek/dsh_audit.py closeout --session {result['session_id']}", None))
+    state, (first, *more) = result["stop_gate"]["state"], result["stop_gate"]["why"].split("\n")
+    if state in ("BLOCK", "REPEAT", "REMIND"):
+        parts = first.replace("(already blocked once)", "").strip().split(" | ")
+        parts = parts if state != "REMIND" else parts[1:]  # a REMIND begins with why stopping is fine
+        items += [(1, part.strip(), None) for part in parts if part.strip() and not part.strip().startswith("N16:")]
+    if result["lang"]["state"] == "ERROR":
+        items.append((1, " ".join([result["lang"]["line"], *result["lang"]["notes"]]), None))
+    items += [(2, text, source) for source, text in rows]
+    items += [(3, line, None) for line in [*more, *result["stop_gate"]["notes"], *result["warnings"]] if line.strip()]
+    return sorted(items, key=lambda item: item[0])
+
+
+def told(home):
+    try:
+        data = json.loads((home / ".dw_state" / CHECKIN_FILE).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def digest_of(text):
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def cmd_checkin(args):
+    """The reminders that wait for the Director, at the start of a round and before every dispatch (dsh_dispatch.py runs it): the
+    checks of closeout on the last reply, without its verdict. Exit 0 nothing new, 1 reminders, 2 not checked."""
+    cwd = args.cwd or os.getcwd()
+    try:
+        home = state_home(args.config, cwd)
+        if not args.config and home and (home / "director_work.json").is_file():
+            args.config = str(home / "director_work.json")
+        session, why = os.environ.get("DW_SESSION_ID", "").strip(), ""
+        if args.session:
+            session = args.session[0]
+        elif not session:
+            session, why = load_local("dsh_consent").this_session(cwd)
+        if not session:
+            raise dsh.DshError(why)
+        args.session = [session]
+        result = closeout(args, checkin=True)
+    except Exception as error:  # noqa: BLE001 - said, with the reason; the caller goes on
+        what = str(error) if isinstance(error, dsh.DshError) else f"{type(error).__name__}: {error}"
+        print(f"CHECKIN: NOT_CHECKED 沒有查，不代表沒有提醒：{' '.join(what.split())[:300]}")
+        return 2
+    given, rows = result.pop("_given"), result.pop("_rows")
+    session, book = result["session_id"], told(home)
+    since = last_compaction(result["_target"].get("events") or [])
+    said = {key: at for key, at in (book.get(session) or {}).items() if isinstance(at, (int, float)) and at >= since}
+    found = checkin_items(result, rows)
+    if pathlib.Path(__file__).resolve().parents[2].name == "DIRECTOR" and load_local("dsh_push_check").state(home or cwd)[0] == "MISSING":  # a new clone has none
+        found.append((2, "這個專案的 git 還沒裝推送前檢查，AI 發起的推送不會先被擋下來對使用者的話：跑一次 "
+                         "adapters/deepseek/dsh_push_check.py install", None))
+        found.sort(key=lambda item: item[0])
+    items = [item for item in found if item[2] is not None or digest_of(item[1]) not in said]
+    shown = items[:CHECKIN_SHOWN]
+    texts = {text: " ".join(text.split()) for _, text, _ in shown}
+    path = None
+    if len(items) > len(shown) or any(len(text) > CHECKIN_WIDTH for text in texts.values()):
+        path = dsh.keep_whole(home, f"checkin-{session[-12:]}", [text for _, text, _ in items])
+        if path is None:
+            shown = items
+    unchecked = [step for step in ("stop_gate", "lang", "guard") if result[step]["state"] == "INVALID"]
+    state = "NOT_CHECKED " + "、".join(unchecked) + " 沒有查成；" if unchecked else "REMIND " if items else "OK "
+    print(f"CHECKIN: {state}" + (f"{len(items)} 則提醒，先列 {len(shown)} 則，急的在前" if items else "沒有新的提醒") + f"（對話 {session}）")
+    for _, text, _ in shown:
+        line = " ".join(text.split())
+        print("REMINDER " + (line if path is None or len(line) <= CHECKIN_WIDTH else line[:CHECKIN_WIDTH] + "…"))
+    if path:
+        print((f"還有 {len(items) - len(shown)} 則，下一次會列；" if len(items) > len(shown) else "") + f"全文：{path}")
+    sys.stdout.flush()
+    try:  # printed first, kept as told after it
+        given([source for _, _, source in shown if source])
+        now = int(time.time() * 1000)
+        said.update({digest_of(text): now for rank, text, source in shown if source is None and not text.startswith("NOT_CHECKED")})
+        if home:
+            book.pop(session, None)
+            book = dict([*book.items(), (session, dict(list(said.items())[-200:]))][-20:])
+            load_local("_common").write_json_atomic(dsh.base_runtime().ready_state_dir(home / ".dw_state") / CHECKIN_FILE, book)
+    except Exception as error:  # noqa: BLE001 - shown again next time
+        print(f"~ WARN BOX_NOT_UPDATED the reminders above will be shown again ({type(error).__name__})", file=sys.stderr)
+    return 2 if unchecked else 1 if items else 0
 
 
 # ---------------------------------------------------------------- guard (4.0.0+ds.9: N7 danger, DW6 director writes)
@@ -1829,7 +2012,7 @@ CONSENT_WINDOW_S = 1800  # a push counts as asked for when dsh_guard let it thro
 
 
 def let_through(hook, cwds):
-    """5.2.0+ds.13 (KI-372): [(action text, its repository, time)] consent.py let through in the projects of CWDS: the
+    """6.0.0+ds.13 (KI-372): [(action text, its repository, time)] consent.py let through in the projects of CWDS: the
     record dsh_guard.py leaves when the user's words covered a command."""
     consent, out = hook.load_consent(), []
     for book in consent.books(consent.places(*cwds)):
@@ -1839,9 +2022,23 @@ def let_through(hook, cwds):
     return out
 
 
-def agreed(hook, call, ts, records, missing):
+def unasked_delete(hook, call, command, shell, cwd, made):
+    """Whether a line deletes something that needs the user's word: not a scratch, temp or cache folder (the base rule
+    delete_check), and not only files this conversation wrote first (MADE)."""
+    words, commands = load_local("dsh_consent"), list(hook.simple_commands(hook.FD_DUP.sub(" ", command), shell))
+    if not words.deletes(commands, cwd):
+        return False
+    home = hook.rule_path(str(pathlib.Path.home()), None)
+    if not hook.delete_check(words.guard_data(), [("ask", words.delete_rule()["id"], "")], commands, cwd, home):
+        return False
+    named = [full for _, full in hook.delete_targets(words.guard_data(), commands, cwd, home)]
+    return not named or any(full is None or full not in made for full in named)
+
+
+def agreed(hook, call, ts, records, missing, made=()):
     """The call with every push / delete the user agreed to taken out, as the live check does; the others go to missing.
-    records: {folder: let_through rows}, filled here. A DSH shell call may name its own workdir."""
+    records: {folder: let_through rows}, filled here. A DSH shell call may name its own workdir. A file delete stays on the
+    line (the danger rules look at it too); without a record it goes to missing."""
     command = call["tool_input"].get("command")
     if not isinstance(command, str) or call["tool_name"] not in ("Bash", "PowerShell"):
         return call
@@ -1849,10 +2046,14 @@ def agreed(hook, call, ts, records, missing):
     given = call["tool_input"].get("workdir")
     cwd = given if isinstance(given, str) and os.path.isabs(given) else call.get("cwd")
     pieces, at = hook.release_pieces(command, shell, cwd), dsh.parse_iso_local(ts) if ts else None
-    if not any(piece[2] for piece in pieces):
+    gone = unasked_delete(hook, call, command, shell, cwd, made)
+    if not gone and not any(piece[2] for piece in pieces):
         return call
     if cwd not in records:
         records[cwd] = let_through(hook, [cwd, call.get("cwd")])
+    whole = " ".join(command.split())
+    if gone and not any(ran == whole and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S for ran, _, when in records[cwd]):
+        missing.append(whole[:160])
     for sep, text, action, _, length in pieces:
         out += sep
         if action:
@@ -1867,12 +2068,50 @@ def agreed(hook, call, ts, records, missing):
     return dict(call, tool_input=dict(call["tool_input"], command=out))
 
 
+PAUSE_LOG = re.compile(r"^PAUSE (on|off) by=.*? at=(\S+)")
+
+
+def pause_spans(cwd):
+    """[(on, off or None)] of the pauses pause_ctl.py wrote into the DIRECTOR_LOG.md of the project CWD is in."""
+    out, begun = [], None
+    guard_tool = load_local("dsh_guard")
+    for folder in guard_tool.directors_of(cwd) if cwd and os.path.isdir(cwd) else []:
+        try:
+            rows = (folder / "DIRECTOR_LOG.md").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for found in filter(None, map(PAUSE_LOG.match, rows)):
+            when = dsh.parse_iso_local(found.group(2))
+            if when and found.group(1) == "on":
+                begun = begun or when
+            elif when and begun:
+                out, begun = out + [(begun, when)], None
+        out, begun = out + ([(begun, None)] if begun else []), None
+    return out
+
+
+def ran_in_pause(spans, call, ts, profile):
+    """What a call wrote or ran while the project was paused and the pause does not allow, or None."""
+    when = dsh.parse_iso_local(ts) if ts and spans else None
+    if when is None:
+        return None
+    if any(on <= when and (off is None or when < off) for on, off in spans):
+        given = call["tool_input"]
+        if call["tool_name"] in ("Write", "Edit") and not given.get("file_path"):
+            call = dict(call, tool_input=dict(given, file_path=given.get("path")))
+        guard_tool = load_local("dsh_guard")
+        data = json.loads(guard_tool.tool_file("guard_rules.json").read_text(encoding="utf-8-sig"))
+        if not guard_tool.pause_allowed(call, data, profile):
+            return str(given.get("command") or given.get("file_path") or given.get("path") or call["tool_name"])
+    return None
+
+
 def guard_calls(events, session_id, cwd, unseen=None, other=None):
     """[(call number, tool_use_id, time, hook input)] of the shell and file-write calls of one session: the nested
     run_code calls (ptc-dispatch) and the top-level calls, as base hook_guard.py --hook pre-tool reads them, plus
     what a run_code program does by itself (run_code_calls). unseen: a list that gets (call number, count) for each
     run_code with writes or commands that cannot be read from the log. other: a dict that counts the calls of the tools
-    no rule reads (5.2.0+ds.13, KI-348)."""
+    no rule reads (6.0.0+ds.13, KI-348)."""
     calls, number = [], 0
     for event in events:
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -1919,14 +2158,21 @@ def guard(args, sources=None):
     write_tools = list(roles.get("write_tools") or []) + ["Write", "Edit"]
     home = hook.rule_path(str(pathlib.Path.home()), None)
     warnings, skipped, findings, total, sessions, unseen = [], [], [], 0, 0, []
-    other, failed, unrecorded = {}, [], []
+    other, failed, unrecorded, paused, pauses = {}, [], [], [], {}
     for header_id, agent_id, events in (sources if sources is not None else event_sources(args, warnings, skipped)):
         _, cwd, _, worker, _ = header_info(events, header_id)
         director = header_id in named or agent_id in named or (args.root_director and not worker)
         sessions += 1
         hidden = []
         calls = guard_calls(events, header_id, cwd, hidden, other)
-        records = {}
+        records, spans, spans_error, made, seen = {}, [], None, set(), set()
+        try:
+            pauses[cwd] = spans = pauses[cwd] if cwd in pauses else pause_spans(cwd)
+        except Exception as error:  # noqa: BLE001 - said below, the other rules still look
+            spans_error = f"pause log: {type(error).__name__}: {error}"[:200]
+        if spans_error and calls:
+            failed.append({"session_id": header_id, "agent_id": agent_id, "call": "-", "tool_use_id": None, "tool": "-", "at": None,
+                           "error": spans_error})
         unseen += [{"session_id": header_id, "agent_id": agent_id, "call": number, "tool_use_id": call_id,
                     "count": count} for number, call_id, count in hidden]
         for number, call_id, ts, call in calls:
@@ -1939,8 +2185,14 @@ def guard(args, sources=None):
                                                                             line.replace("dsh_consent.py", "consent.py"), None, "worker"):
                     findings.append({**where, "kind": "CONSENT_BY_WORKER", "rule": "KI-372",
                                      "what": "a subagent recorded the user's words; only the Director does"})
-                missing = []
-                call = agreed(hook, call, ts, records, missing)
+                what = ran_in_pause(spans, call, ts, "director" if director else "worker")
+                paused += [{**where, "what": " ".join(what.split())[:120]}] if what else []
+                missing, given = [], call["tool_input"].get("file_path") or call["tool_input"].get("path")
+                if isinstance(given, str):
+                    place = hook.rule_path(given, cwd)
+                    made |= {place} if call["tool_name"] == "Write" and place not in seen else set()
+                    seen.add(place)
+                call = agreed(hook, call, ts, records, missing, made)
                 unrecorded += [{**where, "what": what} for what in missing]
                 lines, written, call_cwd, gits = hook.call_facts(call, write_tools)
                 if director:
@@ -1957,7 +2209,7 @@ def guard(args, sources=None):
               for kind in ("DANGER", "DIRECTOR_WRITE", "CONSENT_BY_WORKER")}
     return {"tool": TOOL, "command": "guard", "version": GUARD_VERSION, "sessions": sessions, "calls": total,
             "counts": counts, "findings": findings, "rule_problems": problems, "unseen": unseen,
-            "not_read": dict(sorted(other.items(), key=lambda x: (-x[1], x[0]))), "failed": failed, "unrecorded": unrecorded,
+            "not_read": dict(sorted(other.items(), key=lambda x: (-x[1], x[0]))), "failed": failed, "unrecorded": unrecorded, "paused": paused,
             "directors": sorted(named) + (["<every root session>"] if args.root_director else []),
             "warnings": warnings, "skipped": skipped}
 
@@ -1966,7 +2218,7 @@ def unseen_lines(unseen):
     """KI-125: a NOTE per run_code whose own writes / commands cannot be read from the log (not an ERROR: nothing in
     the log says what they did; AR-041: only the session's sandbox stops them)."""
     out = [f"~ NOTE RUN_CODE_UNSEEN {row['count']} write(s) or command(s) with a computed path or command, not checked "
-           f"session={row['session_id']} call={row['call']} id={row['tool_use_id']}" for row in unseen[:8]]
+           f"session={row['session_id']} call={row['call']} id={row['tool_use_id']}" for row in unseen]
     if unseen:
         out.append("  ~ a run_code program that writes with node fs or runs child_process itself is checked only where "
                    "the path or command is written out in its code; only the session's sandbox (read-only / "
@@ -1975,11 +2227,13 @@ def unseen_lines(unseen):
 
 
 def guard_lines_of(result):
-    """5.2.0+ds.13 (KI-348): what guard looked at and what it did not, and the calls that need a word."""
+    """6.0.0+ds.13 (KI-348): what guard looked at and what it did not, and the calls that need a word."""
     out = [f"~ WARN CONSENT_NOT_ON_RECORD `{row['what']}` ran and no record says the user agreed; session={row['session_id']} "
-           f"call={row['call']} at={row['at']}" for row in result["unrecorded"][:5]]
+           f"call={row['call']} at={row['at']}" for row in result["unrecorded"]]
+    out += [f"~ WARN RAN_WHILE_PAUSED `{row['what']}` ran while the project was paused (tell the user what it changed); "
+            f"session={row['session_id']} call={row['call']} at={row['at']}" for row in result["paused"]]
     out += [f"~ WARN GUARD_CALL_FAILED the check broke on this call, so it was not checked: {row['error']} "
-            f"session={row['session_id']} call={row['call']}" for row in result["failed"][:5]]
+            f"session={row['session_id']} call={row['call']}" for row in result["failed"]]
     outside, hidden = [], sum(row["count"] for row in result["unseen"])
     if result["not_read"]:
         names = list(result["not_read"].items())
@@ -1990,7 +2244,7 @@ def guard_lines_of(result):
     outside += ["總監的寫入（沒有標出哪個對話是總監）"] if not result["directors"] else []
     scope = load_local("check_scope").lines("guard", [(result["calls"], f"個指令和寫檔（{result['sessions']} 個對話）")], outside,
                                             empty_ok=bool(result["sessions"]))
-    return out + scope
+    return scope + out  # what was looked at first: a long list below is cut at its end
 
 
 def cmd_guard(args):
@@ -2012,14 +2266,15 @@ def cmd_guard(args):
               f"call={row['call']} tool={row['tool']} id={row['tool_use_id']} at={row['at']}")
     for problem in result["rule_problems"]:
         print(f"~ WARN DANGER_RULES_INVALID {problem}; this rule is not checked")
-    for line in unseen_lines(result["unseen"]):
+    *each, last = unseen_lines(result["unseen"]) or [""]
+    for line in some(each, 8, SEE_JSON) + ([last] if last else []):
         print(line)
     if not result["directors"]:
         print("~ NOTE no session is marked director (runtime.roles.director_sessions, --director, --root-director): "
               "DW6 writes are not checked")
-    for warning in result["warnings"][:8]:
+    for warning in some(result["warnings"], 8, SEE_JSON):
         print(f"  ~ {warning}")
-    for line in guard_lines_of(result):
+    for line in some(guard_lines_of(result), 12, SEE_JSON):
         print(line)
     if not result["sessions"]:
         print("NOT_RUN no session matches the filters, so nothing was checked (this is not a pass)")
@@ -2165,6 +2420,18 @@ def main(argv=None):
                                  help="4.0.0+ds.9, the guard step: every root session is the Director (on by default "
                                       "when the reply goes to the PO)")
     closeout_parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    checkin_parser = sub.add_parser("checkin", help="6.0.0+ds.13: the reminders that wait for the Director, at the start of a "
+                                    "round and before every dispatch (the checks of closeout, no verdict; exit 0 / 1 / 2)")
+    checkin_parser.add_argument("--session", action="append", default=[],
+                                help="the conversation (default DW_SESSION_ID, else the newest root session of the project)")
+    checkin_parser.add_argument("--cwd", help="a folder of the project (default: the current folder)")
+    checkin_parser.add_argument("--config", help="director_work.json (default: the one of the project's DIRECTOR folder)")
+    checkin_parser.add_argument("--log-root", "--sessions-root", dest="log_root",
+                                help="DSH sessions root (default %%USERPROFILE%%\\.dsh\\sessions)")
+    checkin_parser.add_argument("--cache-root", help="DSH projection cache root, for agent names")
+    checkin_parser.add_argument("--now", help="ISO time instead of the clock (tests)")
+    checkin_parser.set_defaults(project_dir=[], since=None, until=None, events=None, message_file=None, session_id=None, po=None,
+                                director=[], root_director=False, json=False)
     guard_parser = sub.add_parser("guard", help="4.0.0+ds.9: base runtime.danger rules (N7) and director writes "
                                   "(DW6, runtime.roles) on the logged calls, after the fact")
     guard_parser.add_argument("--log-root", "--sessions-root", dest="log_root",
@@ -2239,6 +2506,8 @@ def main(argv=None):
             print("NOT_RUN --session-id goes with --message-file (a session's reply is keyed on its own id)")
             return 2
         return cmd_closeout(a)
+    if a.command == "checkin":
+        return cmd_checkin(a)
     if a.command == "guard":
         return cmd_guard(a)
     return cmd_verify(a)

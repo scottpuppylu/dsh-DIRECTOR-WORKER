@@ -1,10 +1,11 @@
-r"""The user's words in a DeepSeek Harness (DSH) conversation, for the base tools (5.2.0+ds.13, KI-372, KI-375).
+r"""The user's words in a DeepSeek Harness (DSH) conversation, for the base tools (6.0.0+ds.13, KI-372, KI-375).
 
 DSH keeps a conversation as compressed session logs in its own event format, so the base tools cannot read it. This file
 is the "consent_reader" of VARIANT.json: it writes a plain copy of the conversation, one JSON object a line in the shape
 the base already reads, and the base does the rest. What the words mean is read by the Director; nothing here judges it.
 
   transcript_of(session)      the copy of that conversation, made again from the DSH log each time; None when DSH has none
+  why_not(session)            why the last transcript_of(session) gave None, "" after one that worked (6.0.0+ds.13)
   spoken(entry)               the base rule (tools/consent.py), unchanged: the copy has its shape
   export(session, events)     the same copy from events that are read already (dsh_audit.py closeout, --events files)
 
@@ -26,13 +27,20 @@ The Director's command (the same as tools/consent.py, with the conversation foun
 The conversation is --session ID, else DW_SESSION_ID, else the root session of this project whose log was written last. A
 wrong guess gives nothing away: a message id that is not in that conversation is refused.
 The user does nothing in any of this.
+
+A delete (`grant ... -- rm a.txt b.txt`) counts when three facts hold; whether his answer was a yes is the Director's to read:
+every file or folder stands by name in the message he answered (--context: the Director's own list) or in his own words, and
+nothing more goes than that; his answer came after the list; what he said later has been read. A pattern is what it matches,
+a folder what is in it: something new in there was not on the list.
 """
+import glob
 import hashlib
 import importlib.util
 import json
 import os
 import pathlib
 import re
+import shlex
 import sys
 import tempfile
 import time
@@ -46,6 +54,7 @@ TOOL_NAMES = {"pwsh": "PowerShell", "powershell": "PowerShell", "bash": "Bash", 
 OUTPUT_KEPT = 16_000  # characters of one tool result in the copy: its start and its end
 LOOK_AT = 40  # the newest logs whose header is read to find this project's conversation
 _KEPT = {}
+_WHY = {}  # session -> why its conversation could not be read the last time
 
 
 def load_local(name):
@@ -61,6 +70,8 @@ def load_local(name):
 def kept(name):
     if name not in _KEPT:
         _KEPT[name] = load_local(name)
+        if name == "consent":  # the base knows the git actions; a delete is described here
+            _KEPT[name]._own_resolve, _KEPT[name].resolve = _KEPT[name].resolve, action_of
     return _KEPT[name]
 
 
@@ -77,7 +88,83 @@ def spoken(entry):
     return base().spoken(entry)
 
 
-# ---- the copy ----
+# ---- what a delete takes ----
+
+def delete_rule():
+    """The base's rule for a delete in a shell."""
+    return next(r for r in guard_data()["rules"] if r.get("category") == "delete"
+                and any(m["kind"] == "shell" for m in kept("hook_guard").as_list(r["match"])))
+
+
+def deletes(commands, cwd):
+    """The delete commands among these (name, words)."""
+    hook = kept("hook_guard")
+    return [(name, rest) for name, rest in commands
+            if any(hook.shell_match(m, name, rest, cwd, "") for m in hook.as_list(delete_rule()["match"]) if m["kind"] == "shell")]
+
+
+def guard_data():
+    if "guard_data" not in _KEPT:
+        path = HERE.parent.parent / "tools" / "guard_rules.json"
+        _KEPT["guard_data"] = json.loads(path.read_text(encoding="utf-8-sig"))
+    return _KEPT["guard_data"]
+
+
+def inside(path):
+    """A mark of what a path is now: for a folder the names in it, so something new in there is seen."""
+    if not os.path.isdir(path) or os.path.islink(path):
+        return "file"
+    names = sorted(os.path.relpath(os.path.join(top, name), path) for top, _, files in os.walk(path) for name in files)
+    return "folder " + hashlib.sha256("\n".join(names).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def delete_action(commands, cwd, text):
+    """The delete of a line as consent.py records and compares it, None when it deletes nothing; NoConsent when the line does
+    not say what goes."""
+    hook, no = kept("hook_guard"), kept("consent").NoConsent
+    taken = deletes(commands, cwd)
+    if not taken:
+        return None
+    unseen = no("這一行看不出要刪哪些：把每個檔案或資料夾的名字直接寫出來（不要用變數、管線、find），再記錄或再查一次")
+    folder = hook.delete_folder(commands, cwd)
+    if folder is None:
+        raise unseen
+    names, called = {}, {}
+    top = hook.git_text(folder, "rev-parse", "--show-toplevel")
+    for name, rest in taken:
+        plain = [w for w in rest if w.lower() not in ("-path", "-literalpath")]  # the value after them is a name
+        found = hook.delete_targets(guard_data(), [(name, plain)], folder, "")
+        if name == "find" or not found:
+            raise unseen
+        for word, _ in found:
+            for one in [word] if "," not in word or os.path.lexists(os.path.join(folder, word)) else word.split(","):
+                if re.search(r"[$%`(){}@;&|<>]", one) or not one.strip():
+                    raise unseen
+                full = os.path.join(folder, one)
+                for item in (glob.glob(full, include_hidden=True) if re.search(r"[*?\[]", one) else []) or [full]:
+                    names[hook.rule_path(item, None)] = item
+    for key, path in names.items():
+        path = os.path.normpath(path)
+        forms = [path.replace("\\", "/")]
+        for start in filter(None, (folder, str(cwd), top)):
+            near = os.path.relpath(path, start).replace("\\", "/") if os.path.splitdrive(path)[0].lower() == os.path.splitdrive(start)[0].lower() else ""
+            forms += [near] if near and not near.startswith("..") and near != "." else []
+        called[key] = list(dict.fromkeys(form + end for form in forms for end in ("", "/")))
+    return {"kind": "delete", "gone": True, "hard": False, "folder": str(folder), "repo": hook.common_dir(folder), "remote": None,
+            "url": None, "names": sorted(names), "called": called, "at": {key: inside(path) for key, path in names.items()},
+            "text": " ".join(text.split())}
+
+
+def action_of(words, cwd):
+    """The action of the words after `--`: a delete, else what the base makes of it (a push, a branch, a worktree)."""
+    hook = kept("hook_guard")
+    line = " ".join(shlex.quote(str(w)) for w in words)
+    try:
+        found = delete_action(list(hook.simple_commands(line, "bash")), cwd, " ".join(map(str, words)))
+    except hook.GitSilent as error:
+        raise kept("consent").NoConsent(f"git 沒有回答，所以還沒記錄：再跑一次同一行。{error}") from None
+    return found or kept("consent")._own_resolve(words, cwd)
+
 
 def chat_dir():
     given = os.environ.get(ENV_DIR, "").strip()
@@ -253,7 +340,7 @@ def export(session, events):
 
 def transcript_of(session):
     """The copy of the conversation DSH keeps under this id, made now from its log; None when there is no such log or it
-    cannot be read (said on stderr): the base then says the conversation cannot be read, never yes."""
+    cannot be read (why_not() has the reason): the base then says the conversation cannot be read, never yes."""
     if not isinstance(session, str) or not re.fullmatch(r"[\w-]+", session):
         return None
     dsh, root = kept("dsh_session"), None
@@ -261,12 +348,24 @@ def transcript_of(session):
         root = dsh.default_sessions_root()
         logs = sorted(root.glob(f"*/{session}/session.v*.jsonl.zstd")) if root.is_dir() else []
         if not logs:
+            _WHY[session] = "DSH 的紀錄裡沒有這個對話"
             return None
         events, _ = dsh.read_events(logs[-1])
-        return export(session, events)
+        copy = export(session, events)
+        _WHY.pop(session, None)
+        return copy
     except Exception as error:  # noqa: BLE001 - whatever it was, the words cannot be read
-        print(f"~ WARN DSH_CHAT_UNREADABLE {session}: {type(error).__name__}: {str(error)[:200]}", file=sys.stderr)
+        why = f"{type(error).__name__}: {' '.join(str(error).split())[:200]}"
+        _WHY[session] = why
+        print(f"~ WARN DSH_CHAT_UNREADABLE {session}: {why}", file=sys.stderr)
         return None
+
+
+def why_not(session):
+    """6.0.0+ds.13 (KI-405): the reason of the last transcript_of(session) that gave None, for the tool that asked."""
+    if not isinstance(session, str) or not re.fullmatch(r"[\w-]+", session):
+        return "這不是 DSH 的對話編號"
+    return _WHY.get(session, "")
 
 
 def this_session(cwd):

@@ -129,7 +129,7 @@
     {
       "name": "test_ki_372_dsh_whose_words",
       "ki": "KI-372",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "dsh_consent.py's plain copy: only a chat-box message (rpcId) of a root session and a question card that was answered are the user's; subagent tasks, plug-ins, program-driven sessions, aborted cards and tool output are not; a longer log only adds lines",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
@@ -137,7 +137,7 @@
     {
       "name": "test_ki_372_dsh_copy_masks_what_is_new",
       "ki": "KI-372",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "the copy of a longer conversation masks only the lines that are new or hold a secret and is byte-equal to one made from nothing; forged words in the copy are gone after the next run; a copy with another stamp is masked again",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
@@ -145,7 +145,7 @@
     {
       "name": "test_ki_372_dsh_guard_consent",
       "ki": "KI-372",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "dsh_guard.py releases exactly the push whose words the Director recorded (no word list); another branch, --force, unread words or a missing log keep the rule; a broken check is HOOK_ERROR (worker 2, Director 1); git that does not answer is said and releases nothing (KI-383); dsh_audit.py guard lists a push nobody recorded and a subagent that recorded one",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
@@ -153,7 +153,7 @@
     {
       "name": "test_ki_347_dsh_reminders_reach_the_model",
       "ki": "KI-347",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "dsh_audit.py closeout prints the waiting reminders in its output (the model's tool result) and marks them given only after they were printed",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
@@ -161,16 +161,88 @@
     {
       "name": "test_ki_348_dsh_says_what_it_did_not_check",
       "ki": "KI-348",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "dsh_audit.py guard names the tools no rule reads; guard, loops and reads on no session are NOT_RUN exit 2; one call the check breaks on is named and the others are checked",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_375_dsh_ledger_reads_the_newest_words",
+      "ki": "KI-375",
+      "added": "6.0.0",
+      "expect": "request_ledger.py check and seen read the DSH log as it is now: words said after the last closeout are listed and can be marked as read; a log that is gone does not break them",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
     },
     {
       "name": "test_ki_340_dsh_dispatch_keeps_reminders",
       "ki": "KI-340",
-      "added": "5.2.0",
+      "added": "6.0.0",
       "expect": "dsh_dispatch.py keeps the reminders a base step prints above its last 12 lines (work that exists already)",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_409_dsh_pause_works",
+      "ki": "KI-409",
+      "added": "6.0.0",
+      "expect": "after a real pause_ctl.py on, dsh_guard.py (no --pause-flag) refuses writes and runs in the project, a folder below it and a worker's worktree, dsh_dispatch.py starts nothing, reading and saving go on; off lets them through; dsh_audit.py guard names what ran in the pause",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_405_dsh_checkin_without_closeout",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "expect": "dsh_audit.py checkin and every dsh_dispatch.py print the waiting reminders without closeout: most urgent first, three at most, the rest counted and kept for the next time; the block of the closing check is not used up; a log that cannot be read is NOT_CHECKED and stops no dispatch",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_405_dsh_nothing_cut_in_silence",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "expect": "a cut output of dsh_dispatch.py / dsh_audit.py closeout says how many lines more there are and which file has them all; no file: everything is printed; a note of a base tool is kept whatever it begins with",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_405_dsh_dispatch_check_reaches",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "expect": "dsh_dispatch.py shows the reminders of the base dispatch_check.py (number taken, similar open work, a verdict in a review request) and still prints GO",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_405_dsh_reader_says_why",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "expect": "dsh_consent.why_not gives the reason a conversation could not be read to the tool that asked; dsh_guard.py prints it",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_372_dsh_a_delete_stays_on_the_list_he_answered",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "expect": "a delete goes only when every name stands in the message the user answered, nothing more goes, his answer came after it and what he said later was read; a delete without a record stays G10 and is listed afterwards",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_372_dsh_a_line_about_something_else_releases_nothing",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "expect": "a line of the project's rule file that says nothing about the action releases no push and no delete",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_372_dsh_push_check_runs_before_an_ai_push",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "expect": "dsh_push_check.py: git stops an AI push without a record; the user's own push, an agreed push and the project's own pre-push hook go on; a broken check stops only the AI",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
     }

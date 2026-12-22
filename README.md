@@ -32,13 +32,13 @@
 
 ## 所屬系列
 
-基板 `5.2.0`（`BASE_VERSION`），凍結在 `e3aef14`（`v5.2.0`）。
+基板 `6.0.0`（`BASE_VERSION`），凍結在 `a6f34ce`（`v6.0.0`）。
 
 | 名稱 | repo | 版號 |
 |---|---|---|
-| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `5.2.0` |
+| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `6.0.0` |
 | cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `5.1.0+cld.6` |
-| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `5.2.0+ds.13` |
+| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `6.0.0+ds.13` |
 | cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `5.1.0+cdx.19` |
 | agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `5.1.0+agy.12` |
 
@@ -50,7 +50,7 @@
 | 第 4 步 `CLAUDE.md` | `AGENTS.md` 最上方貼 `adapters/deepseek/AGENTS_PROJECT_SECTION.md` |
 | 第 7 步 | 不壓縮；exclude 加 `--add .memsearch/` |
 | `get_usage`／`setup_check` | `dsh_usage.py`／`dsh_setup_check.py` |
-| hook | 沒有：開工前 `dsh_dispatch.py`，推送或刪除前 `dsh_guard.py`，收工 `dsh_audit.py closeout`（印 `REMINDER` 的照做） |
+| hook | 沒接：開工 `dsh_audit.py checkin`，派工前 `dsh_dispatch.py`，推送或刪除前 `dsh_guard.py`，收工一定跑 `dsh_audit.py closeout`（`REMINDER` 照做） |
 | `tools/consent.py` | `dsh_consent.py`（自己找這個對話） |
 
 ## 檔案地圖
@@ -81,7 +81,7 @@
 
 ## 拿掉（NOT_PORTED）
 
-hook（R6、動作紀錄、Stop、危險指令）改成開工前 `dsh_dispatch.py`、事後 `dsh_audit.py`；Claude 專用工具留著不用。
+hook（改用上表的指令）；Claude 專用工具留著不用。
 
 ## 跨變體借用
 

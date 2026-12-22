@@ -15,7 +15,7 @@
 
 ### 提示詞規則 vs 工具檢查 vs 硬防護
 
-DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，不可把提示詞或事後檢查誤認成執行前硬擋：
+這一版**沒有接 PreToolUse／PostToolUse hook**（官方的實驗性外掛見 `README.md`「hook 橋」），各類限制依賴不同層級，不可把提示詞或事後檢查誤認成執行前硬擋：
 
 | 層級 | 在 dshdw 涵蓋的事 | 實際效果 |
 |---|---|---|
@@ -48,16 +48,19 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 共用 checkout 的範圍檢查（2.2.4-ds.4） | 工單 `WORKTREE = 共用 checkout` 時 `scope_check.py` 自動切到共用模式（也可加 `--shared`）：只算 commit 訊息寫了本工單編號的 commit，加上 SCOPE 內還沒 commit 的檔；別的工人的檔印 `OTHER`，不算越界 | commit 訊息一定要寫工單編號（例 `WO-12: …`），否則那個 commit 不算本工單的；本工單 commit 動到 SCOPE 外的檔照樣判越界。SCOPE 外還沒 commit 的檔看不到，所以交件前先 commit。 |
 | 暫存資料夾（2.2.4-ds.4） | 開工先跑 `python -I -X utf8 <D>/tools/worktree.py temp <WORK_DIR>`，照印出的那行設 `TEMP`／`TMP`／`TMPDIR`（PowerShell 每個指令前加 `$env:TEMP=…;`，或在啟動 DSH 的 shell 先設好） | DSH 每個 shell 指令是新的行程，環境變數不會留到下一個指令；在啟動 DSH 前設最省事。 |
 | 動作紀錄 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py build --session <agent> --out <D>/research/audit-<日期>.jsonl`（`--project-dir <REPO>` 抓整個工作區） | 事後從 session 紀錄重建，不是即時 hook；給 `report_vs_audit.py` 和 gate 審查用。子代理 session 記在總監 session 的啟動資料夾下，所以 `--project-dir <worker 的 worktree>` 抓不到 worker。input 經 secret_mask 後最多記 500 字，長指令尾端會截斷。 |
-| 收工（4.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（4.0.0+ds.9 起裡面也跑 guard，只查這個 session 和它的子代理） | 沒有 Stop hook：closeout 把最後回覆交給基板 `stop_gate.py`（N2／N13／N16／N17）和 `lang_check.py --po`，再用 guard 查危險指令和總監寫檔，任一 FAIL／ERROR 照 NEXT 做完再收。5.2.0：印 `REMINDER` 的是專案信箱裡等著給你的提醒（要求沒進成品、使用者後來說的話），收工前逐條處理。都是事後檢查，不是即時擋。 |
-| 使用者同意推送或刪除（5.2.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_consent.py messages` 找到那則話，`grant --message <編號> -- <指令>` 記一次，再用 `dsh_guard.py --command "<指令>"` 確認 | 基板文件寫的 `tools/consent.py` 在 DSH 用這一支，它自己找目前的對話。讀懂意思的是總監，不請使用者再說一次、也不請他打指令（`README.md`「使用者的同意」）。 |
+| 開工和壓縮後（6.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py checkin`（在專案資料夾跑，自己找對話和設定）；`dsh_dispatch.py` 每次派工也會先跑一次 | 印出等著給總監的提醒，一次最多三則；其餘寫還有幾則、全文在哪個檔，下一次再列。`NOT_CHECKED` 是沒查到，不是沒有提醒。只提醒，不擋派工。 |
+| 收工（4.0.0），一定要跑 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（4.0.0+ds.9 起裡面也跑 guard，只查這個 session 和它的子代理） | 沒有 Stop hook：closeout 把最後回覆交給基板 `stop_gate.py`（N2／N13／N16／N17）和 `lang_check.py --po`，再用 guard 查危險指令和總監寫檔，任一 FAIL／ERROR 照 NEXT 做完再收。6.0.0：印 `REMINDER` 的是專案信箱裡等著給你的提醒（要求沒進成品、使用者後來說的話），收工前逐條處理。都是事後檢查，不是即時擋。 |
+| 使用者同意推送或刪除（6.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_consent.py messages` 找到那則話，`grant --message <編號> -- <指令>` 記一次，再用 `dsh_guard.py --command "<指令>"` 確認 | 基板文件寫的 `tools/consent.py` 在 DSH 用這一支，它自己找目前的對話。讀懂意思的是總監，不請使用者再說一次、也不請他打指令（`README.md`「使用者的同意」）。 |
 
 ## lead 開工第一步（2.3.0-ds.5）
+
+資料夾對了之後，第二個動作是 `dsh_audit.py checkin`（6.0.0）；收工前一定跑 `dsh_audit.py closeout`。這兩步是總監自己做的，不請使用者做。
 
 每次開新 session（含壓縮後接續），lead 第一個動作是 `python -I -X utf8 <D>/tools/worktree.py cwd <REPO>`（基板 3.0.0；`<REPO>` 照 `DIRECTOR/INDEX.md` 寫的專案）。比的是 realpath，Windows 不分大小寫；不同資料夾或子資料夾都印 BLOCKED、exit 1：停下，不寫任何檔，回報 PO 從哪裡重開。11-14 23:42 的 lead 在錯的資料夾做了整輪，寫進去的檔都要搬。
 
 建置時 BOOTSTRAP 第 7 步（壓縮門檻）在 DSH 不做，但其中的 exclude 這一步要做：`python -I -X utf8 <D>/tools/bootstrap_repo.py --repo <REPO> --add .memsearch/`，把基板預設的兩項（含 `/DIRECTOR/`，5.0.0 起只排除專案根目錄那一個；舊的 `DIRECTOR/` 行照樣算數）和 DSH 的記憶索引 `.memsearch/` 寫進 git 的 exclude 檔；`DIRECTOR/` 已經存在又沒有自己的 `.gitignore` 時，工具會寫一個內容為 `*` 的（基板 KI-095）；本機路徑放在 `AGENTS.local.md` 時再加 `--add AGENTS.local.md`（第 4 步的 `CLAUDE.local.md` 在 DSH 是它）。要印 `BOOTSTRAP_REPO: DONE`。ds.7 的同名工具預設就排除 `.memsearch/`；3.0.0 改用基板工具，要自己加 `--add`。
 
-建置或升級時總監（不是使用者）看一次專案的功能開關寫在哪裡，填進 `director_work.json` 的 `requests.switch_patterns`，真的沒有就填 `[]`（基板 5.2.0 KI-374，寫法見 `docs/15_upgrading.md`）；沒填，檢查會一直寫沒有查。
+建置或升級時總監（不是使用者）看一次專案的功能開關寫在哪裡，填進 `director_work.json` 的 `requests.switch_patterns`，真的沒有就填 `[]`（基板 6.0.0 KI-374，寫法見 `docs/15_upgrading.md`）；沒填，檢查會一直寫沒有查。
 
 ## 開 worker 的流程
 
@@ -127,7 +130,7 @@ PO 選做：系統提示裡約 61K 字元是卡片元件說明（`## 可用组�
 - 沒有 `interrupt_agent`、session 封存、讀別人的 context/用量工具；只能傳訊息、看列表、讀檔案與 session 紀錄。失控的工作線由總監用 `dsh_stop.py` 停它的程式與背景工作，模型本身停不了，DSH 也不會照暫停旗標攔指令；它若還繼續動，照實回報。
 - 子代理不能中途改模型或 effort；只能開接班人。
 - 子代理預設全工具，不能 per-child 只給讀取；reviewer 限制靠指示與事後核對。
-- 沒有 hooks，命令層級的自動阻擋做不到；只能靠沙箱模式、核准政策、工單範圍、事後 audit。
+- 這一版沒有接 hook，命令層級的自動阻擋做不到（包括暫停：`dsh_guard.py` 會說不行，DSH 自己不會攔）；只能靠沙箱模式、核准政策、工單範圍、事後 audit。
 - 排程工具只給 PO 明確要求的用途（開始提示詞第 6 點的喚醒算），且只有總監（根 session）能用。
 - 沒有容器 worker、沒有外掛專案級開關、沒有記憶索引檔。
 - DSH 版本更新可能改工具名與 GUI 路徑；不確定時以工具說明與 `dsh_doctor.py` 的結果為準。

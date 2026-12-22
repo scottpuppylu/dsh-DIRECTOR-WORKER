@@ -13,4 +13,4 @@
 - **語言（必守）**：給人看的文字（含回報、TASK REPORT、裁決、提問、摘要、交接檔、RESUME_STATE、session 間訊息）一律用 <language.label>，設定只在 `director_work.json` 的 `language`；程式碼、指令、檔名、識別字、commit 訊息維持原文。派工單和 subagent 提示詞第一行寫 `LANG: <language.user>`；壓縮或恢復後先重讀這一行。
 - **時間**：時間戳一律讀系統時鐘。
 - **同一個糾正講第二次**：當天寫進本檔（共通規則），外包派工也帶；細節見 `<RULES>/docs/09_memory.md`。
-- **DSH（沒有 hook，靠紀律＋事後稽核，不是即時擋）**：開 worker 前跑 `dsh_dispatch.py`，印 GO 才開；收工前跑 `dsh_audit.py closeout --session <總監 session id> --config director_work.json`，FAIL 照 NEXT 做完再收。細節 `adapters/deepseek/README.md`。
+- **DSH（沒有 hook，靠紀律＋事後稽核，不是即時擋）**：開工和壓縮後先跑 `dsh_audit.py checkin`；開 worker 前跑 `dsh_dispatch.py`，印 GO 才開；收工前一定跑 `dsh_audit.py closeout --session <總監 session id> --config director_work.json`，FAIL 照 NEXT 做完再收。細節 `adapters/deepseek/README.md`。

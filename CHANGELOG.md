@@ -4,24 +4,37 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
-## 5.2.0+ds.13 — 2026-12-22
+## 6.0.0+ds.13 — 2026-12-22
 
-跟上基板 DIRECTOR-WORK 5.2.0（commit `e3aef14`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 dsh 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `a6f34ce`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 5.2.0 的檔案（KI-340～383） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 6.0.0 的檔案（KI-340～410） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | DSH 的對話紀錄格式不同，由 `dsh_consent.py` 抄成基板讀得懂的一份，判斷照用基板 `consent.py` |
 | KI-359、KI-347、KI-375（提醒送到總監） | 改寫 | DSH 沒有能把提醒交給 AI 的 hook，改由 `dsh_audit.py closeout` 印出來 |
 | KI-348（檢查說清楚查了什麼） | 改寫 | `dsh_audit.py` 自己的檢查也照做 |
+| KI-409（暫停旗標的檔名） | 沿用 | 問基板 `pause_ctl.flag_of`，dsh 不另外寫一份 |
 | KI-383（git 沒回答不等於沒有） | 改寫 | `dsh_guard.py` 不放行並請總監再跑一次；`dsh_audit.py guard` 寫明這個呼叫沒查到，不說成沒有同意紀錄 |
 
 ### 新增
 
+- `dsh_audit.py checkin`（KI-405）：開工、壓縮後和每次派工時印出等著給總監的提醒，不必等到收工。一次最多三則，急的在前，其餘寫還有幾則和全文在哪個檔，下一次再列。上一輪有動手卻沒跑收工檢查，也會說。`dsh_dispatch.py` 會自己跑它，只提醒，不擋派工。
+- `dsh_dispatch.py` 派工時也跑基板 `dispatch_check.py`（KI-405）：東西已經做過、工單撞號、有類似的工作還沒做完、送審訊息先寫了結論，會在派出前說。
+- `dsh_audit.py guard`、`closeout` 列出專案暫停期間寫的檔和跑的指令（`RAN_WHILE_PAUSED`，KI-409），只提醒。
 - `dsh_consent.py`（KI-372）：總監用它找使用者說的話、記錄同意、讀過後來的話。它自己找目前的對話，讀 DSH 的紀錄，抄本先遮掉密鑰。
+
+- `dsh_push_check.py`：git 的推送前檢查。AI 發起的推送沒有使用者同意的紀錄就不送出；使用者自己推、專案原本的 pre-push 檢查都照舊。`install_deepseek.py install --execute` 一起裝，`--no-push-check` 不裝，`dsh_push_check.py remove` 拿掉。刪檔和花錢事前仍然擋不住。
+- `dsh_consent.py grant` 可以記刪檔的同意（KI-372）：要刪的逐項在總監列給使用者看的那則裡、實際刪的不能多、他的回覆在清單之後、後來說的話讀過。
 
 ### 行為改變
 
+- `dsh_guard.py`：有同意紀錄的刪檔放行，只放行清單上的；沒有紀錄照樣提醒，並寫明缺什麼。以前不管使用者說過什麼都一樣提醒。
+- `dsh_audit.py guard`：沒有紀錄就刪掉的檔案也列成 `CONSENT_NOT_ON_RECORD`，暫存資料夾和這個對話自己寫的檔不算。
+- `dsh_guard.py`：專案暫停時自己找到旗標，寫檔和執行都是 BLOCK、exit 2，在子資料夾和 worker 的 worktree 也一樣（KI-409）。以前要自己帶 `--pause-flag`，沒帶就照樣放行。讀檔、`git status`、`git add`、`git commit`、寫 `RESUME_STATE.md`、DW 自己的檢查在暫停時改成放行，以前帶了旗標就全部拒絕。
+- `dsh_dispatch.py`、`dsh_audit.py`：輸出太長時寫明還有幾行、全文在哪個檔；寫不了檔就全部印出來（KI-405）。以前直接截掉，沒有說。
+- `dsh_audit.py closeout`：基板檢查給的提醒不管開頭是什麼都留著，以前只留特定開頭的行（KI-405）。
+- `dsh_guard.py`：讀不到對話紀錄時印出原因（KI-405）。以前原因只寫在錯誤輸出。
 - `dsh_guard.py`：使用者同意並記錄過的推送、刪分支、刪工作樹放行，只放行那一個動作和對象；沒有紀錄時寫明總監下一步做什麼。以前不管使用者說過什麼都一樣提醒。
 - `dsh_guard.py`：檢查程式自己壞掉時印 `HOOK_ERROR`，worker 不跑這個指令，總監自己決定；下一個指令照常檢查。以前是一段 Python 錯誤訊息。
 - `dsh_audit.py closeout`：把專案信箱裡等著的提醒印成 `REMINDER` 行（已生效的要求其實沒開、使用者後來又說的話），印出來之後才記成已送達。以前從來沒有讀這個信箱。
@@ -36,7 +49,8 @@
 ### 規則檔改動
 
 - `adapters/deepseek/README.md`、`adapters/deepseek/DSH_OPERATIONS.md`、`adapters/deepseek/DSH_USER_GUIDE.md`：使用者的同意怎麼記、`REMINDER` 行要處理、N13 只提醒、功能開關由總監填一次。
-- 基板的規則檔改動見 `CHANGELOG-upstream.md` 5.2.0 段。
+- 基板的規則檔改動見 `CHANGELOG-upstream.md` 6.0.0 段。
+- `AGENTS_PROJECT_SECTION.md`、`DSH_OPERATIONS.md`、`README.md`：開工和壓縮後先跑 `dsh_audit.py checkin`，收工前一定跑 `closeout`；hook 橋的段落改成官方文件查到的內容。
 
 ### 從 5.1.0 升級
 
@@ -44,10 +58,15 @@
 - 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，移除方法見 `docs/15_upgrading.md`。
 - 自己的腳本若把 `dsh_audit.py guard`、`loops`、`reads` 的 exit 0 當成「有查過」，現在沒有對到對話會是 exit 2。
 
+### 內部
+
+- `.github/workflows/deepseek-adapter.yml`：照 `BASE_SYNC.json` 記的提交去抓基板，抓不到時寫明缺哪個提交。以前抓預覽分支的最新一個，基板一往前走就說不能跑。
+
 ### 延後
 
 - 在真的 DSH App 裡，由總監走一整輪「使用者同意 → 記錄 → 推送 → 收工看到提醒」還沒有實測；這一版用真的 DSH 紀錄（唯讀）和假專案驗過。
-- DSH 沒有 hook，不跑 `dsh_guard.py` 的動作還是不會被擋下，只能事後在 `dsh_audit.py guard` 看到。
+- 這一版沒有接 DSH 的 hook，除了推送，不跑 `dsh_guard.py` 的動作還是不會被擋下，暫停時也一樣，只能事後在 `dsh_audit.py guard` 看到。
+- DSH 官方有實驗性的 hook 橋外掛，能在動手前真的擋；它要改使用者層設定、官方不承諾支援，也還沒有在真的 DSH 上跑過，所以這一版沒有接。
 
 對齊初衷：初衷 5（成品要真的對：要求沒進成品會說、沒查到的會說）；不誤擋（同意不看措辭，記一次就放行）；使用者不用多做事（同意由總監記，不重問）。
 
