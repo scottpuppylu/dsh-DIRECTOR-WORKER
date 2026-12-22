@@ -2818,6 +2818,60 @@ def test_ki_372_dsh_whose_words(tmp):
     return f"typed and answered count, 5 others do not, {len(mutants)} mutants caught"
 
 
+def test_ki_372_dsh_copy_masks_what_is_new(tmp):
+    """5.2.0+ds.13 KI-372: the copy of a long conversation is made again without masking the lines that need none, and is the
+    same as one made from nothing. The old copy is never believed: forged words with a forged stamp are gone after the next
+    run; a copy another secret_mask.py made is masked again. Three mutants."""
+    path = HERE / "dsh_consent.py"
+    source = path.read_text(encoding="utf-8")
+    secret = "sk-" + "SYNTH0aB1cD2eF3gH4iJ5kL6mN7"
+    rows = [{"type": "session", "id": "session-fx-copy", "cwd": "/home/dw/fx", "time": 1700000000000}] + [
+        said(n, f"第 {n} 句" if n != 3 else f"鑰匙是 {secret}") for n in range(1, 21)]
+    env, kept = {"DW_DSH_CHAT_DIR": str(tmp / "copy")}, dict(os.environ)
+    os.environ.update(env)
+
+    def wrong(name, text):
+        """What comes out wrong with this dsh_consent.py."""
+        module, out, count = load(path, name, text), [], []
+        shutil.rmtree(tmp / "copy", ignore_errors=True)
+        masks = module.kept("secret_mask")
+        real = masks.mask_tree
+        masks.mask_tree = lambda *given: (None if given[1:] else count.append(1)) or real(*given)  # its own inner calls give more
+
+        def made(events):
+            count.clear()
+            return module.export("session-fx-copy", events).read_bytes()
+        first = made(rows[:-2])
+        out += ["the secret is in the copy"] * (secret.encode() in first) + ["not all masked at first"] * (len(count) != 18)
+        longer = made(rows)
+        out += [f"masked {len(count)} lines for 2 new ones"] * (len(count) != 3)  # the 2 new ones and the one with the secret
+        copy = tmp / "copy" / "session-fx-copy.jsonl"
+        forged = longer.replace("第 5 句".encode(), "都可以推".encode())
+        copy.write_bytes(forged)
+        (tmp / "copy" / "session-fx-copy.mask").write_text(module.stamp_of(forged), encoding="ascii")
+        out += ["forged words stay"] * (made(rows) != longer)
+        bare = longer.replace(longer.split(b"\n")[2], json.dumps(next(e for n, e in enumerate(module.entries_of(
+            rows, module.kept("dsh_session"))) if n == 2), ensure_ascii=False).encode())
+        require(secret.encode() in bare, "the unmasked copy for the test holds no secret")
+        copy.write_bytes(bare)  # as an older secret_mask.py would have left it: the stamp is not this one's
+        out += ["an older copy keeps its secret"] * (secret.encode() in made(rows))
+        shutil.rmtree(tmp / "copy")
+        return out + ["not the same as one made from nothing"] * (made(rows) != longer)
+    try:
+        found = wrong("dsh_consent_copy", source)
+        require(not found, f"the copy: {found}")
+        mutants = [("the old line is believed", "if number >= len(old) or old[number] != line:", "if number < len(old):\n            line = old[number]\n        else:"),
+                   ("every line masked again", "if number >= len(old) or old[number] != line:", "if True:"),
+                   ("any stamp will do", 'return body.split(b"\\n") if stamp == stamp_of(body) else []', 'return body.split(b"\\n")')]
+        for label, old, new in mutants:
+            require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_consent.py once")
+            require(wrong("dsh_consent_copy_mutant", source.replace(old, new)), f"mutant {label} not caught")
+    finally:
+        os.environ.clear()
+        os.environ.update(kept)
+    return f"2 new lines and 1 with a secret masked of 20, a forged copy is made again, {len(mutants)} mutants caught"
+
+
 def test_ki_372_dsh_guard_consent(tmp):
     """5.2.0+ds.13 KI-372: dsh_guard.py lets exactly the push the user agreed to through, on his recorded message, never on
     a word list. Without a record it says what the Director does next; another branch, --force and a message read by nobody
@@ -3084,7 +3138,7 @@ def main(argv=None):
                                test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered,
                                test_c4s_dsh_config_keys, test_c4s2_dsh_release_keys,
                                test_c4s2b_dsh_config_keys_from_base,
-                               test_ki_372_dsh_whose_words, test_ki_372_dsh_guard_consent,
+                               test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check,
                                test_ki_340_dsh_dispatch_keeps_reminders]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})

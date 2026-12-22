@@ -134,7 +134,7 @@ DSH 有實驗性的 hook 橋外掛（`@deepseek-ai/dsh-hooks-claude-code`）這�
 - 使用者之後又說了別的話：`dsh_guard.py` 列出那幾則，總監讀完用 `dsh_consent.py read --upto <編號> --verdict 仍有效|改了|取消` 記一次就繼續，不用重問。
 - 只有對話框送出的訊息和選擇題的回答算使用者的話；工單、外掛訊息、工具輸出、子代理的話都不算。只有總監記錄；子代理自己記的，`dsh_audit.py guard` 會列成 `CONSENT_BY_WORKER`。
 - `dsh_audit.py guard` 事後對照：跑了但沒有紀錄的推送或刪除印 `CONSENT_NOT_ON_RECORD`。要對得上，執行前先跑一次 `dsh_guard.py`。
-- 對話抄本放在系統暫存資料夾的 `dw-dsh-chat/`，密鑰先遮掉，每次從 DSH 的紀錄重做；`DW_DSH_CHAT_DIR` 可以換位置。很長的對話（10 MB 以上的紀錄）抄一次約 10 秒。
+- 對話抄本放在系統暫存資料夾的 `dw-dsh-chat/`，密鑰先遮掉，每次從 DSH 的紀錄重做；`DW_DSH_CHAT_DIR` 可以換位置。很長的對話（10 MB 以上的紀錄）第一次抄約 10 秒，之後約 3 秒。
 - 讀不到 DSH 的紀錄時不放行，其他指令照常檢查。檢查程式自己壞掉時印 `HOOK_ERROR`：worker 這個指令先不跑，總監自己決定。
 - 驗證狀態：用真的 DSH 0.2.2 紀錄（唯讀）和假專案驗過；在 DSH App 裡走一整輪**未實測**。
 

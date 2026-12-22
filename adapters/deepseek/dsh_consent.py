@@ -15,6 +15,8 @@ an error. A subagent's task text, plug-ins, reminders and sessions a program dri
 The copy: <temp>/dw-dsh-chat/<session id>.jsonl (DW_DSH_CHAT_DIR to change it), readable by this user only, secrets masked
 (tools/secret_mask.py), nothing written below ~/.dsh. The same log always gives the same lines, and a longer log only adds
 lines at the end, so the places consent.py keeps stay right and a copy that was changed or deleted is simply made again.
+Every line is compared with the DSH log each time; only the slow part, masking, is skipped for a line of the last copy that
+needed none (<session id>.mask says which copy and which secret_mask.py that was; without it every line is masked).
 
 The Director's command (the same as tools/consent.py, with the conversation found by itself):
   python -I -X utf8 adapters/deepseek/dsh_consent.py messages [--last N]
@@ -189,16 +191,34 @@ def result_line(call, data, asked, given, root, when):
     return line
 
 
-def export(session, events):
-    """Write the copy of one conversation; its path. OSError when it cannot be written."""
-    if not re.fullmatch(r"[\w-]+", str(session)):
-        raise ValueError(f"not a session id: {session!r}")
+def stamp_of(body):
+    """Which copy was masked by which secret_mask.py."""
+    return hashlib.sha256(pathlib.Path(kept("secret_mask").__file__).read_bytes() + body).hexdigest()
+
+
+def masked_before(path):
+    """The lines of the last copy, or [] when it is not the one this secret_mask.py masked."""
+    try:
+        body, stamp = path.read_bytes(), path.with_suffix(".mask").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return []
+    return body.split(b"\n") if stamp == stamp_of(body) else []
+
+
+def lines_of(entries, old):
+    """The lines of the copy. A line of the last copy is never believed: it only spares the masking when it is, letter for
+    letter, what the log says now (then masking changed nothing in it)."""
     masks, audit = kept("secret_mask"), kept("audit_log")
-    body = "".join(json.dumps(masks.mask_tree(audit.encodable(e)), ensure_ascii=False) + "\n"
-                   for e in entries_of(events, kept("dsh_session"))).encode("utf-8")
-    folder = chat_dir()
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = folder.resolve() / f"{session}.jsonl"
+    for number, entry in enumerate(entries):
+        entry = audit.encodable(entry)
+        line = json.dumps(entry, ensure_ascii=False).encode("utf-8")
+        if number >= len(old) or old[number] != line:
+            line = json.dumps(masks.mask_tree(entry), ensure_ascii=False).encode("utf-8")
+        yield line + b"\n"
+
+
+def put(path, body):
+    """Write a file of the copy in one step; nothing to do when it holds that already."""
     for attempt in range(5):  # Windows refuses to replace a file another process is reading
         if path.is_file() and path.read_bytes() == body:
             return path
@@ -212,6 +232,22 @@ def export(session, events):
             if attempt == 4:
                 raise
             time.sleep(0.2)
+    return path
+
+
+def export(session, events):
+    """Write the copy of one conversation; its path. OSError when it cannot be written."""
+    if not re.fullmatch(r"[\w-]+", str(session)):
+        raise ValueError(f"not a session id: {session!r}")
+    folder = chat_dir()
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = folder.resolve() / f"{session}.jsonl"
+    body = b"".join(lines_of(entries_of(events, kept("dsh_session")), masked_before(path)))
+    put(path, body)
+    try:
+        put(path.with_suffix(".mask"), stamp_of(body).encode("ascii"))
+    except OSError:
+        pass  # the next copy masks every line again
     return path
 
 

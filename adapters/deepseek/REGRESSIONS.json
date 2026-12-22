@@ -135,6 +135,14 @@
       "suite": "adapters/deepseek/selftest_deepseek.py"
     },
     {
+      "name": "test_ki_372_dsh_copy_masks_what_is_new",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "expect": "the copy of a longer conversation masks only the lines that are new or hold a secret and is byte-equal to one made from nothing; forged words in the copy are gone after the next run; a copy with another stamp is masked again",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
       "name": "test_ki_372_dsh_guard_consent",
       "ki": "KI-372",
       "added": "5.2.0",
