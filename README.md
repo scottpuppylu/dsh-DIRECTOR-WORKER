@@ -30,19 +30,15 @@
 
 **一般模式**先建置再談需求；**小白模式**當輪就談需求，技術的事總監決定（差別見 `docs/14`「一般模式和小白模式」）。**沒寫過程式就選小白模式。**新手：`adapters/deepseek/DSH_USER_GUIDE.md`。
 
-## 防漏查（5.1.0 必做）
-
-裝好工具後，總監照 [這份](interim_5.1.0/README.md) 做一次；已裝的也補做。
-
 ## 所屬系列
 
-基板 `5.1.0`（`BASE_VERSION`），凍結在 `b60e9b9`（`v5.1.0`）。
+基板 `5.2.0`（`BASE_VERSION`），凍結在 `4df507c`（`v5.2.0`）。
 
 | 名稱 | repo | 版號 |
 |---|---|---|
-| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `5.1.0` |
+| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `5.2.0` |
 | cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `5.1.0+cld.6` |
-| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `5.1.0+ds.12` |
+| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `5.2.0+ds.13` |
 | cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `5.1.0+cdx.19` |
 | agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `5.1.0+agy.12` |
 
@@ -54,7 +50,8 @@
 | 第 4 步 `CLAUDE.md` | `AGENTS.md` 最上方貼 `adapters/deepseek/AGENTS_PROJECT_SECTION.md` |
 | 第 7 步 | 不壓縮；exclude 加 `--add .memsearch/` |
 | `get_usage`／`setup_check` | `dsh_usage.py`／`dsh_setup_check.py` |
-| hook | 沒有：開工前 `dsh_dispatch.py`，收工 `dsh_audit.py closeout` |
+| hook | 沒有：開工前 `dsh_dispatch.py`，推送或刪除前 `dsh_guard.py`，收工 `dsh_audit.py closeout`（印 `REMINDER` 的照做） |
+| `tools/consent.py` | `dsh_consent.py`（自己找這個對話） |
 
 ## 檔案地圖
 
@@ -88,7 +85,7 @@ hook（R6、動作紀錄、Stop、危險指令）改成開工前 `dsh_dispatch.p
 
 ## 跨變體借用
 
-無：ds.5–ds.7 自寫的打轉偵測、設定檢查、worktree、用量碼已改用基板（對照見 `docs/14`「跨變體借用」）。
+無：已併進基板（見 `docs/14`「跨變體借用」）。
 
 ## 安裝
 

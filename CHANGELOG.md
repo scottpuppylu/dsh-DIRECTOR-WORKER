@@ -4,6 +4,51 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
+## 5.2.0+ds.13 — 2026-12-22
+
+跟上基板 DIRECTOR-WORK 5.2.0（commit `4df507c`）。MINOR：修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.2.0 段；這裡只寫 dsh 自己的部分。
+
+| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
+|---|---|---|
+| 基板 5.2.0 的檔案（KI-340～378） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| KI-351、KI-372（使用者的同意） | 改寫 | DSH 的對話紀錄格式不同，由 `dsh_consent.py` 抄成基板讀得懂的一份，判斷照用基板 `consent.py` |
+| KI-359、KI-347、KI-375（提醒送到總監） | 改寫 | DSH 沒有能把提醒交給 AI 的 hook，改由 `dsh_audit.py closeout` 印出來 |
+| KI-348（檢查說清楚查了什麼） | 改寫 | `dsh_audit.py` 自己的檢查也照做 |
+
+### 新增
+
+- `dsh_consent.py`（KI-372）：總監用它找使用者說的話、記錄同意、讀過後來的話。它自己找目前的對話，讀 DSH 的紀錄，抄本先遮掉密鑰。
+
+### 行為改變
+
+- `dsh_guard.py`：使用者同意並記錄過的推送、刪分支、刪工作樹放行，只放行那一個動作和對象；沒有紀錄時寫明總監下一步做什麼。以前不管使用者說過什麼都一樣提醒。
+- `dsh_guard.py`：檢查程式自己壞掉時印 `HOOK_ERROR`，worker 不跑這個指令，總監自己決定；下一個指令照常檢查。以前是一段 Python 錯誤訊息。
+- `dsh_audit.py closeout`：把專案信箱裡等著的提醒印成 `REMINDER` 行（已生效的要求其實沒開、使用者後來又說的話），印出來之後才記成已送達。以前從來沒有讀這個信箱。
+- `dsh_audit.py closeout`：說完成但沒附輸出（N13）改成提醒，跟基板一樣，不再 FAIL。
+- `dsh_audit.py guard`：印出查了幾項、哪些工具沒有規則在看；跑了但沒有同意紀錄的推送和刪除會列出來；子代理自己記錄使用者的同意是 ERROR；一個呼叫檢查出錯時其他的照查。
+- `dsh_audit.py guard`、`loops`、`reads`：一個對話都沒對到時是 `NOT_RUN`、exit 2。以前是 exit 0，看起來像通過。
+- `dsh_approve.py`：多 `--read N`；使用者說的比初衷卡的原話多時，先讓總監讀完再核准。
+- `dsh_dispatch.py`：基板工具輸出中段的提醒（例如這個東西以前做過，KI-340）不再被截掉；沒核准時的說明改成總監自己跑 `dsh_approve.py`。
+
+### 規則檔改動
+
+- `adapters/deepseek/README.md`、`adapters/deepseek/DSH_OPERATIONS.md`、`adapters/deepseek/DSH_USER_GUIDE.md`：使用者的同意怎麼記、`REMINDER` 行要處理、N13 只提醒、功能開關由總監填一次。
+- 基板的規則檔改動見 `CHANGELOG-upstream.md` 5.2.0 段。
+
+### 從 5.1.0 升級
+
+- 換上檔案（`install.py` 和 `install_deepseek.py`），設定不用改。基板的「遷移」照做；DSH 沒有 hook，不用重跑 `setup_project_settings.py`。
+- 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，移除方法見 `docs/15_upgrading.md`。
+- 自己的腳本若把 `dsh_audit.py guard`、`loops`、`reads` 的 exit 0 當成「有查過」，現在沒有對到對話會是 exit 2。
+
+### 延後
+
+- 在真的 DSH App 裡，由總監走一整輪「使用者同意 → 記錄 → 推送 → 收工看到提醒」還沒有實測；這一版用真的 DSH 紀錄（唯讀）和假專案驗過。
+- DSH 沒有 hook，不跑 `dsh_guard.py` 的動作還是不會被擋下，只能事後在 `dsh_audit.py guard` 看到。
+- 很長的對話（10 MB 以上的紀錄）抄一次約 10 秒。
+
+對齊初衷：初衷 5（成品要真的對：要求沒進成品會說、沒查到的會說）；不誤擋（同意不看措辭，記一次就放行）；使用者不用多做事（同意由總監記，不重問）。
+
 ## 5.1.0+ds.12 — 2026-12-19
 
 跟上基板 DIRECTOR-WORK 5.1.0（標籤 `v5.1.0`，commit `b60e9b9`）。MINOR：修實際專案用 5.0.1 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 5.1.0 段；這裡只寫 dsh 自己的部分。

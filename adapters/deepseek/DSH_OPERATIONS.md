@@ -35,7 +35,7 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 調 worker 的模型/effort | 開子代理時帶 `reasoning_effort`（總監自己的由 PO 在 GUI 設定） | 不能中途改。要換 effort 就開接班子代理，交接靠 `RESUME_STATE.md`，並在 `ACTIVE_WORKSTREAMS.md` 記新 effort。 |
 | 叫醒／排程 | `schedule_create`／`schedule_list`／`schedule_view`／`schedule_edit` | 依工具政策**只有 PO 明確要求**才能建立或修改排程；桌面版要開著才會到點；停機後只送最近一次。排程只能送給 session，子代理（delegated）不能用排程工具。重置時間讀不到（`stop_gate.py wake` 給 `RESET_AT: UNKNOWN`、30 分鐘後的 `WAKE_AT`）。免手動：開始提示詞第 6 點是 PO 事先的明確要求，總監自己用 `schedule_create`（`target: this_session`、`COUNT=1`）在 `WAKE_AT` 排喚醒；DSH 不認時先在對話請 PO 回一句再排；桌面版到時可能沒開，總監自己跑 `dsh_wake.py arm --wake-at <WAKE_AT>` 建一次性系統排程開 DSH（PO 不用動手）；排程工具不在時寫好 RESUME_STATE 停下（`README.md`「額度、重置時間、喚醒」，未實測）。 |
 | PO 待決 | `ask_user_question`（建議一次一題到三題、選項各一句說明，看情況調）＋本機帳 `DIRECTOR/PO_PENDING.md` | 沒有 Claude 的私人頁面、置頂、留言叫醒。答案記回 `PO_PENDING.md` 的 `ANSWER`；聊天只說「待決帳新增 OD-xx」。 |
-| 初衷卡確認（5.0.0） | PO 在對話說確認後，總監跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_approve.py --brief <D>/BRIEF.md --evidence dsh` | 讀總監 session 紀錄，交基板 `spec_gate.py approve --from-chat` 判斷；只有對話框送出的訊息算 PO 的話（`README.md`「對話核准初衷卡」）。不請 PO 貼指令。 |
+| 初衷卡確認（5.0.0） | PO 在對話說確認後，總監跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_approve.py --brief <D>/BRIEF.md --evidence dsh` | 讀總監 session 紀錄，交基板 `spec_gate.py approve --from-chat` 判斷；只有對話框送出的訊息算 PO 的話（`README.md`「對話核准初衷卡」）。不請 PO 貼指令。印 `READ_FIRST` 時先讀列出的話，確定是同意再加 `--read N` 跑一次。 |
 | 要 PO 看圖挑 | 先把成品截圖用 markdown 圖放在同一則訊息，再用 `ask_user_question` 問 A/B | `ask_user_question` 的選項只有文字與說明，不能放圖；`present` 檔案卡回合結束後才出現，不能當成 PO 已先看到。 |
 | 成品給 PO 看 | `present({files:[{path, description}]})`；就在聊天附圖 | 一次 1～2 個最重要的檔（上限 8）；檔案卡在回合結束後出現在右側 sidebar，可預覽圖片；`present` 只宣告成品，不會替你判斷對不對。子代理做的成品要由**總監自己**呼叫 `present` 才會被宣告。 |
 | 結束工作線 | 沒有 interrupt／archive 工具；`job_kill` 只停背景工作 | 先 `send_message` 請它停在安全狀態並寫好 `RESUME_STATE.md`；完成後讓它閒置。真的失控時總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_stop.py <WO> --worktree <它的 worktree>`：結束在那個 worktree 跑的程式（整棵程式樹）、列出它還開著的背景工作給總監 `job_kill`、記進 `DIRECTOR_LOG.md`；還不停就加 `--pause`（暫停旗標：不再派工、`dsh_guard` 對每個指令印 BLOCK，`pause_ctl.py off` 才解）。不請 PO 按 GUI 的 Stop（`README.md`「停下失控的工作線」）。 |
@@ -48,13 +48,16 @@ DSH **沒有 PreToolUse／PostToolUse hook**，各類限制依賴不同層級，
 | 共用 checkout 的範圍檢查（2.2.4-ds.4） | 工單 `WORKTREE = 共用 checkout` 時 `scope_check.py` 自動切到共用模式（也可加 `--shared`）：只算 commit 訊息寫了本工單編號的 commit，加上 SCOPE 內還沒 commit 的檔；別的工人的檔印 `OTHER`，不算越界 | commit 訊息一定要寫工單編號（例 `WO-12: …`），否則那個 commit 不算本工單的；本工單 commit 動到 SCOPE 外的檔照樣判越界。SCOPE 外還沒 commit 的檔看不到，所以交件前先 commit。 |
 | 暫存資料夾（2.2.4-ds.4） | 開工先跑 `python -I -X utf8 <D>/tools/worktree.py temp <WORK_DIR>`，照印出的那行設 `TEMP`／`TMP`／`TMPDIR`（PowerShell 每個指令前加 `$env:TEMP=…;`，或在啟動 DSH 的 shell 先設好） | DSH 每個 shell 指令是新的行程，環境變數不會留到下一個指令；在啟動 DSH 前設最省事。 |
 | 動作紀錄 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py build --session <agent> --out <D>/research/audit-<日期>.jsonl`（`--project-dir <REPO>` 抓整個工作區） | 事後從 session 紀錄重建，不是即時 hook；給 `report_vs_audit.py` 和 gate 審查用。子代理 session 記在總監 session 的啟動資料夾下，所以 `--project-dir <worker 的 worktree>` 抓不到 worker。input 經 secret_mask 後最多記 500 字，長指令尾端會截斷。 |
-| 收工（4.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（4.0.0+ds.9 起裡面也跑 guard，只查這個 session 和它的子代理） | 沒有 Stop hook：closeout 把最後回覆交給基板 `stop_gate.py`（N2／N13／N16／N17）和 `lang_check.py --po`，再用 guard 查危險指令和總監寫檔，任一 FAIL／ERROR 照 NEXT 做完再收。都是事後檢查，不是即時擋。 |
+| 收工（4.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（4.0.0+ds.9 起裡面也跑 guard，只查這個 session 和它的子代理） | 沒有 Stop hook：closeout 把最後回覆交給基板 `stop_gate.py`（N2／N13／N16／N17）和 `lang_check.py --po`，再用 guard 查危險指令和總監寫檔，任一 FAIL／ERROR 照 NEXT 做完再收。5.2.0：印 `REMINDER` 的是專案信箱裡等著給你的提醒（要求沒進成品、使用者後來說的話），收工前逐條處理。都是事後檢查，不是即時擋。 |
+| 使用者同意推送或刪除（5.2.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_consent.py messages` 找到那則話，`grant --message <編號> -- <指令>` 記一次，再用 `dsh_guard.py --command "<指令>"` 確認 | 基板文件寫的 `tools/consent.py` 在 DSH 用這一支，它自己找目前的對話。讀懂意思的是總監，不請使用者再說一次、也不請他打指令（`README.md`「使用者的同意」）。 |
 
 ## lead 開工第一步（2.3.0-ds.5）
 
 每次開新 session（含壓縮後接續），lead 第一個動作是 `python -I -X utf8 <D>/tools/worktree.py cwd <REPO>`（基板 3.0.0；`<REPO>` 照 `DIRECTOR/INDEX.md` 寫的專案）。比的是 realpath，Windows 不分大小寫；不同資料夾或子資料夾都印 BLOCKED、exit 1：停下，不寫任何檔，回報 PO 從哪裡重開。11-14 23:42 的 lead 在錯的資料夾做了整輪，寫進去的檔都要搬。
 
 建置時 BOOTSTRAP 第 7 步（壓縮門檻）在 DSH 不做，但其中的 exclude 這一步要做：`python -I -X utf8 <D>/tools/bootstrap_repo.py --repo <REPO> --add .memsearch/`，把基板預設的兩項（含 `/DIRECTOR/`，5.0.0 起只排除專案根目錄那一個；舊的 `DIRECTOR/` 行照樣算數）和 DSH 的記憶索引 `.memsearch/` 寫進 git 的 exclude 檔；`DIRECTOR/` 已經存在又沒有自己的 `.gitignore` 時，工具會寫一個內容為 `*` 的（基板 KI-095）；本機路徑放在 `AGENTS.local.md` 時再加 `--add AGENTS.local.md`（第 4 步的 `CLAUDE.local.md` 在 DSH 是它）。要印 `BOOTSTRAP_REPO: DONE`。ds.7 的同名工具預設就排除 `.memsearch/`；3.0.0 改用基板工具，要自己加 `--add`。
+
+建置或升級時總監（不是使用者）看一次專案的功能開關寫在哪裡，填進 `director_work.json` 的 `requests.switch_patterns`，真的沒有就填 `[]`（基板 5.2.0 KI-374，寫法見 `docs/15_upgrading.md`）；沒填，檢查會一直寫沒有查。
 
 ## 開 worker 的流程
 
