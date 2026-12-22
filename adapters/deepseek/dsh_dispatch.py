@@ -114,6 +114,14 @@ NEXT_STEP = {
 }
 
 
+def shown(out, last=12):
+    """The last lines of a base tool's output, and every reminder or warning above them (5.2.0+ds.13: the base reminds in the
+    middle of its output, for example of work that is already there, KI-340; cut off, the Director never saw it)."""
+    rows = out.strip().splitlines()
+    above = [row for row in rows[:-last] if row.lstrip().startswith(("~", "WARN", "NOTE", "REMIND", "HINT"))]
+    return ["  " + row for row in above[-12:] + rows[-last:]]
+
+
 def blocked(step, reason, lines):
     lines.append(f"DSH_DISPATCH: BLOCKED step={step} reason={reason}")
     if step in NEXT_STEP:
@@ -205,7 +213,7 @@ def dispatch(a):
     if a.rounds:
         code, out = run(py + [str(tools / "round_check.py"), "--across"] + [str(r) for r in a.rounds], a.timeout)
         lines.append(f"STEP rounds: {status(code)} exit={code}")
-        lines += ["  " + line for line in out.strip().splitlines()[-12:]]
+        lines += shown(out)
         if status(code) != "PASS":
             return blocked("rounds", f"{status(code)} exit={code} (round_check --across: a 4th round with no "
                                      "root-cause study, or no RESUME_STATE)", lines)
@@ -230,16 +238,16 @@ def dispatch(a):
     code, out = run(py + [str(tools / "spec_gate.py"), "check", "--brief", str(brief)]
                     + (["--snapshot-dir", a.brief_snapshots] if a.brief_snapshots else []), a.timeout)
     lines.append(f"STEP spec_gate: {status(code)} exit={code}")
-    lines += ["  " + line for line in out.strip().splitlines()[-12:]]
+    lines += shown(out)
     if status(code) != "PASS":
-        return blocked("spec_gate", f"{status(code)} exit={code} (talk the spec through, user confirms, user runs "
-                                    "spec_gate.py approve)", lines)
+        return blocked("spec_gate", f"{status(code)} exit={code} (talk the spec through; when the user has said yes "
+                                    "in the chat, the Director runs adapters/deepseek/dsh_approve.py)", lines)
 
     code, out = run(py + [str(tools / "gate_check.py"), "--hash", str(order), "--brief", str(brief)]
                     + (["--snapshot", a.snapshot] if a.snapshot else []), a.timeout)
     found = DISPATCH_LINE.findall(out)
     lines.append(f"STEP hash: {status(code)} exit={code} dispatch_lines={len(found)}")
-    lines += ["  " + line for line in out.strip().splitlines()[-12:]]
+    lines += shown(out)
     if status(code) != "PASS":
         return blocked("hash", f"{status(code)} exit={code}", lines)
     if len(found) != 1:
@@ -255,7 +263,7 @@ def dispatch(a):
         code, out = run(cmd, a.timeout)
         made = WORKTREE_LINE.findall(out)
         lines.append(f"STEP worktree: {status(code)} exit={code}")
-        lines += ["  " + line for line in out.strip().splitlines()[-12:]]
+        lines += shown(out)
         if status(code) != "PASS":
             return blocked("worktree", f"{status(code)} exit={code}", lines)
         if len(made) != 1:
