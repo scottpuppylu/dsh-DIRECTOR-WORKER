@@ -239,7 +239,7 @@ def probe_node(exe):
     info = {"path": str(path), "version": None, "major": None, "has_zstd": False, "ok": False, "reason": ""}
     try:
         done = subprocess.run([str(path), "-p", script], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=20)
+                              encoding="utf-8", errors="replace", timeout=120)  # a full machine needs over 20 s
     except (OSError, subprocess.SubprocessError) as error:
         info["reason"] = f"failed to run: {error}"
         _NODE_PROBE_CACHE[key] = info

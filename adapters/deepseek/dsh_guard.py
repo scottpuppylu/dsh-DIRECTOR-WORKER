@@ -243,7 +243,8 @@ def consented(command, shell, cwd):
             path = path or fresh
             unread += [] if fresh else [book["session"]]
         if path is None:
-            why = (f"the DSH log of {', '.join(unread)} cannot be read, so the record cannot be checked: ask the user once"
+            why = (f"the DSH log of {', '.join(unread)} cannot be read now, so the record cannot be checked: "
+                   "run this once more, and ask the user only when it stays so"
                    if unread else "no words of the user are on record for this: find his message with "
                    "adapters/deepseek/dsh_consent.py messages, then grant --message ID -- <this command>; when he has "
                    "said nothing about it, ask him once and record the answer")
@@ -360,7 +361,7 @@ def check(argv, seen):
             result["runtime"] = {"config": a.config, "director": director_env_set(), "rule_problems": problems}
         if notes:  # why the user's words do not cover it, beside the rule that stays
             more = f" (not released: {'; '.join(dict.fromkeys(notes))})"
-            hits = [(decision, rule, category, why + more if rule in ("G01", "G02", "DSH_GIT_DELETE_REF") or
+            hits = [(decision, rule, category, why + more if category in ("force_push", "push") or rule == "DSH_GIT_DELETE_REF" or
                      rule == "DW6" and why.startswith("git ") else why) for decision, rule, category, why in hits]
         top = strictest(hits)
         if top is None:

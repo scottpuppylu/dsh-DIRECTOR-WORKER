@@ -28,6 +28,7 @@
 - `dsh_audit.py guard`：印出查了幾項、哪些工具沒有規則在看；跑了但沒有同意紀錄的推送和刪除會列出來；子代理自己記錄使用者的同意是 ERROR；一個呼叫檢查出錯時其他的照查。
 - `dsh_audit.py guard`、`loops`、`reads`：一個對話都沒對到時是 `NOT_RUN`、exit 2。以前是 exit 0，看起來像通過。
 - `dsh_approve.py`：多 `--read N`；使用者說的比初衷卡的原話多時，先讓總監讀完再核准。
+- `dsh_session.py`：電腦很忙時，找 Node 的等待從 20 秒放寬到 120 秒，不再誤說讀不到對話紀錄。
 - `dsh_dispatch.py`：基板工具輸出中段的提醒（例如這個東西以前做過，KI-340）不再被截掉；沒核准時的說明改成總監自己跑 `dsh_approve.py`。
 
 ### 規則檔改動

@@ -2852,7 +2852,7 @@ def test_ki_372_dsh_guard_consent(tmp):
            env=env, says="CONSENT: READ")
     expect("goes on without asking again", "dsh_guard", 0, *ask, "git push origin main", env=env, says="NOTE")
     shutil.rmtree(log.parents[1])
-    expect("log gone", "dsh_guard", 1, *ask, "git push origin main", env=env, says=["G02", "cannot be read"])
+    expect("log gone", "dsh_guard", 1, *ask, "git push origin main", env=env, says=["G02", "cannot be read now", "once more"])
     expect("log gone, harmless", "dsh_guard", 0, *ask, "git status", env=env, says="OK")
     # a check that breaks
     path = HERE / "dsh_guard.py"
