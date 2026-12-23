@@ -7,6 +7,7 @@ the base already reads, and the base does the rest. What the words mean is read 
   transcript_of(session)      the copy of that conversation, made again from the DSH log each time; None when DSH has none
   why_not(session)            why the last transcript_of(session) gave None, "" after one that worked (6.0.0+ds.13)
   spoken(entry)               the base rule (tools/consent.py), unchanged: the copy has its shape
+  calls_of(entry)             the base rule for the tool calls and answers of a line, unchanged
   export(session, events)     the same copy from events that are read already (dsh_audit.py closeout, --events files)
 
 Who said it is a fact of the log, never of the text (the rule of dsh_approve.py): a user/message of a root session whose
@@ -87,6 +88,12 @@ def base():
 
 def spoken(entry):
     return base().spoken(entry)
+
+
+def calls_of(entry):
+    """The tool calls and answers of a line of the copy, by the base's own reading: without it the base takes a conversation that has none yet for one
+    it cannot read (NOT_CHECKED, and a yes is refused when the git settings changed)."""
+    return base().parts(entry)
 
 
 def chat_dir():
