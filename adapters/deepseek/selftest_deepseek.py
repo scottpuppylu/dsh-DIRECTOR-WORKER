@@ -3467,9 +3467,9 @@ def test_ki_418_dsh_a_worker_uses_no_yes(tmp):
     saved = dict(os.environ)
     os.environ.update(other)
     try:
-        lines = [f"refs/heads/main {git(project, 'rev-parse', 'main').strip()} refs/heads/main {'0' * 40}"]
+        line = f"refs/heads/main {git(project, 'rev-parse', 'main').strip()} refs/heads/main {'0' * 40}\n"
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            code = load(HERE / "dsh_push_check.py", "dsh_push_check_worker").hook("origin", lines, str(project))
+            code = load(HERE / "dsh_push_check.py", "dsh_push_check_worker").hook("origin", line, str(project))
         require(code == 1 and "工作線不能拿來用" in err.getvalue(), f"a worker's push went out: {code} {err.getvalue()}")
         text = (HERE / "dsh_guard.py").read_text(encoding="utf-8")
         words = (HERE / "dsh_consent.py").read_text(encoding="utf-8")
