@@ -65,7 +65,7 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-DISPATCH_LINE = re.compile(r"^[ \t]*DISPATCH[ \t]+(\S+)[ \t]+rev=(\d+)[ \t]+sha=([0-9a-fA-F]{64})[ \t\r]*$", re.M)
+DISPATCH_LINE = re.compile(r"^[ \t]*DISPATCH[ \t]+(\S+)[ \t]+rev=(\d+)[ \t]+sha=([0-9a-fA-F]{64})(?:[ \t]*\|[ \t]*(ACK_BY=\S+))?[ \t\r]*$", re.M)
 WORKTREE_LINE = re.compile(r"^WORKER_WORKTREE:[ \t]+([^\r\n]+?)[ \t]+branch=", re.M)
 ORDER_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*-\d+[A-Za-z0-9_-]*$")
 LANG_LINE = re.compile(r"^LANG[ \t]*:[ \t]*([A-Za-z][A-Za-z0-9_-]*)[ \t]*$")
@@ -118,7 +118,8 @@ NEXT_STEP = {
     "rounds": "write the root-cause study (ROOT_CAUSE_STUDY.md, docs/07 section 4) and record it in FIX_ROUNDS before "
               "the next set; give --rounds with every RESUME_STATE of the defect, oldest first",
     "usage": "no new heavy work at the stop line: finish what runs, save RESUME_STATE, record the next wake time "
-             "(stop_gate.py wake); dispatch it after the reset, or mark the order HEAVY_RESOURCE = 無 if it is light",
+             "(stop_gate.py wake); dispatch it after the reset, or mark the order HEAVY_RESOURCE = 無 if it is light "
+             "(its words say so already? read them and add --light \"why it needs no heavy resource\")",
 }
 
 
@@ -142,7 +143,7 @@ def checkin(py, a, home):
     return [f"CHECKIN: NOT_CHECKED dsh_audit.py checkin gave no result (exit={code}): {' '.join(rows[-1:])[:200]}"]
 
 
-SUMMARY = re.compile(r"^(?:[A-Z_]+: (?:OK|WARN)\b|ORDER_(?:NOT_)?LOOKED_AT: )")  # the base's own closing lines, no reminders
+SUMMARY = re.compile(r"^(?:[A-Z_]+: (?:OK|WARN)\b|ORDER_(?:NOT_)?LOOKED_AT: |ORDER_FIELDS |OK\s+order )")  # the base's own closing lines, no reminders
 
 
 def dispatch_words(py, tools, order, text, a):
@@ -158,14 +159,20 @@ def dispatch_words(py, tools, order, text, a):
         cmd += ["--dup", title, "--resume", str(pathlib.Path(glob.escape(str(home))) / "**" / "RESUME_STATE.md")] \
             + (["--repo", a.repo] if a.repo else [])
     code, out = run(cmd, a.timeout)
-    rows = [row for row in out.splitlines() if row.strip() and not SUMMARY.match(row)]
+    rows, fields, inside = [], [], False
+    for row in out.splitlines():  # the base looks at the fields of the order too (6.0.0): said after what stands in the way of the work
+        inside = row.startswith("ORDER_FIELDS ") or inside and row.startswith((" ", "OK "))
+        if row.strip() and not SUMMARY.match(row):
+            (fields if inside else rows).append(row)
+    rows += fields
     kinds = {}
     for row in rows:  # one of each kind first: three lines about one prompt do not hide that the work is already open
         kinds.setdefault(" ".join(re.findall(r"\b[A-Z][A-Z_]{2,}\b", row)[:2]), row)
-    picked = [*kinds.values(), *(row for row in rows if row not in kinds.values())][:3]
+    first = sorted(kinds.values(), key=lambda row: "READ_AND_GO" in row)  # how to let one through comes after what there is
+    picked = [*first, *(row for row in rows if row not in first)][:4]
     state = "NOT_CHECKED" if code not in (0, 1) else "REMIND" if rows else "OK"
     return [f"STEP dispatch_check: {state} exit={code} (the fields and checks of the order are gate_check.py --order's)"] \
-        + load(HERE, "dsh_session").capped(["  " + row.strip() for row in rows], 3, home, order.stem + "-dispatch_check", ["  " + row.strip() for row in picked])
+        + load(HERE, "dsh_session").capped(["  " + row.strip() for row in rows], 4, home, order.stem + "-dispatch_check", ["  " + row.strip() for row in picked])
 
 
 def blocked(step, reason, lines):
@@ -182,6 +189,9 @@ def order_field(text, name):
     return found.group(1).strip() if found else None
 
 
+UNFILLED = "HEAVY_RESOURCE not filled in"
+
+
 def is_heavy(value, flag):
     """--heavy, or a HEAVY_RESOURCE that is not 無 / NONE (an unfilled <...> placeholder counts as heavy)."""
     if flag:
@@ -190,7 +200,7 @@ def is_heavy(value, flag):
         return False, "no HEAVY_RESOURCE line"
     word = value.split("|")[0].split("（")[0].split("(")[0].strip().lower()
     if value.startswith("<"):
-        return True, "HEAVY_RESOURCE not filled in"
+        return True, UNFILLED
     return (False, f"HEAVY_RESOURCE={value}") if word in LIGHT else (True, f"HEAVY_RESOURCE={value}")
 
 
@@ -281,7 +291,11 @@ def dispatch(a):
     if code is None or state in (None, "INVALID") or (code != 0 and state != "STOP"):
         return blocked("usage", f"usage_line gave no result (exit={code}); fix --config / --usage-file", lines)
     if state == "STOP" and heavy:
-        return blocked("usage", f"stop_line_heavy ({basis})", lines)
+        # 6.0.0+ds.13 (KI-404): only 無 / NONE is known as light; other words (不需要, 只讀檔) are read by the Director, never guessed here
+        light = (a.light or "").strip()
+        if a.heavy or basis == UNFILLED or not light:
+            return blocked("usage", f"stop_line_heavy ({basis})", lines)
+        lines.append(f"  read by the Director as light work: {light[:200]}")
     if state in ("STOP", "WRAP_UP"):
         lines.append(f"NOTE usage {state}: wrap up, start nothing heavy, save RESUME_STATE")
 
@@ -304,7 +318,7 @@ def dispatch(a):
         return blocked("hash", f"{status(code)} exit={code}", lines)
     if len(found) != 1:
         return blocked("hash", f"dispatch_lines={len(found)} (need exactly 1)", lines)
-    wo, rev, sha = found[0]
+    wo, rev, sha, ack = found[0]
 
     where = "none"
     if a.repo:
@@ -322,7 +336,8 @@ def dispatch(a):
             return blocked("worktree", "no WORKER_WORKTREE line", lines)
         where = made[0]
     lines.append(f"DSH_DISPATCH: GO order={wo} rev={rev} sha={sha} worktree={where}")
-    lines.append(f"LOG: DISPATCH {wo} rev={rev} sha={sha} | lang={lang}")
+    lines.append(f"LOG: DISPATCH {wo} rev={rev} sha={sha} | lang={lang}" + (f" | {ack}" if ack else "")
+                 + (f" | light={a.light.strip()[:200]}" if heavy and not a.heavy and basis != UNFILLED and (a.light or "").strip() else ""))
     lines.append(f"NEXT: subagent with the order {order} (ORDER_SHA256 {sha})"
                  + (f", cwd {where}; the worker's first step is worktree.py cwd {where}" if a.repo else
                     "; read-only work, or give --repo for a worktree")
@@ -342,6 +357,7 @@ def main(argv=None):
     ap.add_argument("--config", help="director_work.json (runtime.usage for usage_line.py)")
     ap.add_argument("--usage-file", help="usage JSON (instead of runtime.usage.file; dsh_usage.py writes one)")
     ap.add_argument("--heavy", action="store_true", help="count this dispatch as heavy work whatever the order says")
+    ap.add_argument("--light", metavar="WHY", help="you read what HEAVY_RESOURCE says and it is light work: one line why (kept in the LOG line)")
     ap.add_argument("--brief", help="the brief the spec gate checks (default: found as gate_check.py --hash finds it)")
     ap.add_argument("--brief-snapshots", metavar="DIR", help="spec_gate --snapshot-dir (default brief-history/)")
     ap.add_argument("--snapshot", metavar="DIR", help="keep the order in DIR (gate_check --hash --snapshot)")

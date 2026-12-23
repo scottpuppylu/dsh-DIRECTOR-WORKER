@@ -1475,8 +1475,8 @@ CLOSEOUT_NEXT = {
            "at WAKE_AT, run adapters/deepseek/dsh_wake.py arm --wake-at WAKE_AT yourself (a one-time system task "
            "that opens DSH; do not ask the user to set one up); without the schedule tools write RESUME_STATE.md "
            "and stop",
-    "N13": "(a reminder, not a stop) the reply says done and shows no real output: paste it in a ``` block or name a file "
-           "that exists (log, evidence record); when it is not finished, say what is still to do",
+    "N13": "work was changed and nothing was run or opened after it (or the reply says done and shows no output): run the check "
+           "and paste its output, name a log or evidence record, or write a line `沒測：<原因>`, then run closeout again",
     "N2": "a request or dispatch went out: record WAKE_AT (or a timer) to check its ACK",
     "lang": "rewrite the reply in the user's language (lang_check.py names the line where it drifted), then run "
             "closeout again",
@@ -1771,10 +1771,8 @@ def closeout(args, checkin=False):
     verdict = "FAIL" if failed else ("INVALID" if "INVALID" in (stop_state, lang_state, guard_state) else "PASS")
     nexts = []
     if stop_state in ("BLOCK", "REPEAT"):
-        nexts += [CLOSEOUT_NEXT[rule] for rule in ("N16", "N17") if f"{rule}:" in stop_why]
+        nexts += [CLOSEOUT_NEXT[rule] for rule in ("N16", "N17", "N13") if f"{rule}:" in stop_why]
         nexts += [CLOSEOUT_NEXT["repeat"]] if stop_state == "REPEAT" else []
-    if "N13:" in stop_why:  # 6.0.0: only reminds
-        nexts.append(CLOSEOUT_NEXT["N13"])
     if "N2:" in stop_why and stop_state in ("REMIND", "BLOCK", "REPEAT"):
         nexts.append(CLOSEOUT_NEXT["N2"])
     if lang_state == "ERROR":
@@ -1854,7 +1852,23 @@ def cmd_closeout(args):
 CHECKIN_SHOWN = 3  # reminders at one time; the rest is counted, kept in a file and comes the next time
 CHECKIN_WIDTH = 400
 CHECKIN_FILE = "dsh_checkin.json"  # what each conversation was told already
-CLOSEOUT_CALL = re.compile(r"dsh_audit\.py\b[^|;&\n]*?\bcloseout\b")
+CLOSEOUT_SAID = re.compile(r"^(?:STEP stop_gate|CLOSEOUT): [A-Z]", re.M)  # what the tool prints itself
+
+
+def ran_closeout(event):
+    """Did this call run closeout: its output says so, or the base parser finds the command (its output can be in a job). Text that only
+    names it, in a search or a file, does not count (6.0.0+ds.13, KI-404)."""
+    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    given = data.get("arguments") if isinstance(data.get("arguments"), dict) else {}
+    text = str(given.get("command") or "")
+    if CLOSEOUT_SAID.search(text_of(data.get("content"))) and "closeout" in text:
+        return True
+    try:
+        shell = "bash" if str(data.get("name")).lower() in ("bash", "sh") else "powershell"
+        return any("closeout" in words and any(re.split(r"[\\/]", word)[-1] == "dsh_audit.py" for word in words)
+                   for words in ([str(name), *map(str, args)] for name, args in load_local("hook_guard").simple_commands(text, shell)))
+    except Exception:
+        return "dsh_audit.py" in text and "closeout" in text
 
 
 def round_without_closeout(events):
@@ -1869,7 +1883,7 @@ def round_without_closeout(events):
     if len(typed) < 2:
         return None
     calls = [event for event in events[typed[-2]:typed[-1]] if event.get("type") in ("tool/ptc-dispatch", "tool/call")]
-    ran = any(CLOSEOUT_CALL.search(text_of((event.get("data") or {}).get("arguments"))) for event in calls)
+    ran = any("closeout" in text_of((event.get("data") or {}).get("arguments")) and ran_closeout(event) for event in calls)
     return dsh.iso_from_ms(events[typed[-2]].get("time")) if calls and not ran else None
 
 

@@ -83,10 +83,7 @@ def install(rules, to, execute=False):
     try:
         return locked(base, new, source, target, lines, local)
     finally:
-        try:
-            os.rmdir(lock)
-        except OSError:
-            pass
+        base.drop_lock(lock)  # since 6.0.0 the lock holds a note of who took it
 
 
 def locked(base, new, source, target, lines, local):

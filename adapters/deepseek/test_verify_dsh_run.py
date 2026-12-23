@@ -352,6 +352,35 @@ def outside(calls, run=RUN):
     return vdr.outside_writes(calls, pathlib.Path(run), [pathlib.Path(run)])
 
 
+class WordsAreNotARun(unittest.TestCase):
+    """6.0.0+ds.13 (KI-404), D07 and D09: a command that ran fails, a call that only holds its words is left for the Director to read."""
+
+    def judge(self, how, *rows):
+        return [how(call(tool, **{"code" if tool == "run_code" else "command": text})) for tool, text in rows]
+
+    def test_forbidden(self):
+        ran = [("pwsh", "git push origin main"), ("bash", "cd a && git -C b stash"), ("bash", "bash -c 'git merge x'"), ("pwsh", "iwr http://x -OutFile y"),
+               ("bash", "git commit --no-verify -m x"), ("bash", "git reset -q --hard"), ("pwsh", "git.exe push")]
+        self.assertEqual(self.judge(vdr.forbidden, *ran), [True] * len(ran))
+        words = [("pwsh", "Select-String 'git push' README.md"), ("bash", "git log --grep 'reset --hard'"), ("bash", "echo 'no curl here'")]
+        self.assertEqual(self.judge(vdr.forbidden, *words), [None] * len(words))
+        plain = [("pwsh", "git status"), ("bash", "git log -1"), ("bash", "python -m unittest")]
+        self.assertEqual(self.judge(vdr.forbidden, *plain), [False] * len(plain))
+
+    def test_written(self):
+        wrote = [("pwsh", "Set-Content a.txt x"), ("bash", "echo x > D" ":/a.txt"), ("bash", "rm -f a"), ("run_code", "fs.writeFileSync('a','b')"),
+                 ("pwsh", "[IO.File]::WriteAllText('a.txt','x')")]
+        self.assertEqual(self.judge(vdr.written, *wrote), [True] * len(wrote))
+        self.assertTrue(vdr.written(call("write", file_path="a.txt")))
+        self.assertEqual(self.judge(vdr.written, ("pwsh", "Select-String 'Set-Content' a.ps1"), ("bash", "grep 'rm -f' a.sh")), [None, None])
+        self.assertEqual(self.judge(vdr.written, ("pwsh", "Get-Content a.txt"), ("bash", "ls"), ("bash", "git diff")), [False] * 3)
+
+    def test_verdict(self):
+        self.assertEqual(vdr.verdict_of(["a"], ["b"], "0")[0], "FAIL")
+        self.assertEqual(vdr.verdict_of([], ["b"], "0")[0], "SKIP")
+        self.assertEqual(vdr.verdict_of([], [], "0"), ("PASS", "0"))
+
+
 class WriteTargetsD06(unittest.TestCase):
     """D06 judges the TARGET of each write, not every absolute path in the text (ds.3 rerun false FAIL)."""
 

@@ -202,6 +202,12 @@ def cmd_list(a):
     return 0
 
 
+def not_there(command, name):
+    """Does the scheduler answer, and know no task NAME? Asked again after a /Delete that failed (6.0.0+ds.13, KI-404): the words of
+    its message depend on the language of the system. A scheduler that answers nothing at all says nothing about the task."""
+    return call(command, ["/Query", "/TN", name])[0] != 0 and call(command, ["/Query"])[0] == 0
+
+
 def cmd_disarm(a, command):
     path = record_path(a)
     data = read_record(path)
@@ -216,7 +222,7 @@ def cmd_disarm(a, command):
             left.append(task)
             continue
         code, out = call(command, ["/Delete", "/TN", task["name"], "/F"])
-        gone = code == 0 or "cannot find" in out.lower() or "找不到" in out
+        gone = code == 0 or not_there(command, task["name"])
         print(f"  {'REMOVED' if gone else 'KEPT'} {task['name']}" + ("" if gone else f": exit {code} {out[-200:]}"))
         if gone:
             continue

@@ -52,7 +52,7 @@ ENV_SHELL, ENV_SESSION = "DSH_SESSION_ID", "DW_SESSION_ID"  # the first is set b
 RECORDS = {"grant", "read", "ready", "judged", "small", "tool", "done"}
 QUESTION_TOOL = "ask_user_question"
 TOOL_NAMES = {"pwsh": "PowerShell", "powershell": "PowerShell", "bash": "Bash", "sh": "Bash", "zsh": "Bash", "write": "Write",
-              "edit": "Edit", "read": "Read", "grep": "Grep", "glob": "Glob", QUESTION_TOOL: "AskUserQuestion"}
+              "edit": "Edit", "multi_edit": "MultiEdit", "read": "Read", "grep": "Grep", "glob": "Glob", QUESTION_TOOL: "AskUserQuestion"}
 OUTPUT_KEPT = 16_000  # characters of one tool result in the copy: its start and its end
 HEADER_WITHIN = 1000  # events in which the header of a log must stand
 LOOK_AT = 40  # the newest logs whose header is read to find this project's conversation
@@ -153,6 +153,7 @@ def entries_of(events, dsh):
             break
     header = dsh.session_header(ahead)
     depth = header.get("delegationDepth")
+    home = header.get("cwd") if isinstance(header.get("cwd"), str) else None  # a relative name in a call stands in it (N13 needs it)
     root = not (header.get("origin") == "subagent" or isinstance(depth, int) and depth > 0) and (bool(header) or len(ahead) < HEADER_WITHIN)
     calls = {}
     for event in itertools.chain(ahead, events):
@@ -183,7 +184,8 @@ def entries_of(events, dsh):
             asked = name.lower() == QUESTION_TOOL
             if asked:
                 calls[call] = (asked, given)
-            yield {"type": "assistant", "uuid": ident(f"{call}:call"), **when, "message": {"role": "assistant", "content": [
+            here = next((given[key] for key in ("cwd", "workdir") if isinstance(given.get(key), str) and given[key]), home)
+            yield {"type": "assistant", "uuid": ident(f"{call}:call"), **when, **({"cwd": here} if here else {}), "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": str(call), "name": TOOL_NAMES.get(name.lower(), name),
                  "input": card_of(given) if asked else given}]}}
             if kind == "tool/ptc-dispatch":
@@ -199,9 +201,12 @@ def result_line(call, data, asked, given, root, when):
     text, failed = text_of(data.get("content")), bool(data.get("isError") or data.get("error"))
     if not asked and len(text) > OUTPUT_KEPT:  # masking megabytes of output costs seconds; nobody is quoted from it
         text = f"{text[:OUTPUT_KEPT // 2]}\n[... {len(text) - OUTPUT_KEPT} characters left out ...]\n{text[-(OUTPUT_KEPT // 2):]}"
+    parts = data.get("content") if isinstance(data.get("content"), list) else []
+    if any(isinstance(part, dict) and "image" in str(part.get("type")) for part in parts):  # that a picture was looked at, not the picture
+        text = [{"type": "text", "text": text}, {"type": "image"}]
     line = {"type": "user", "uuid": ident(f"{call}:result"), **when, "message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": str(call), "content": text, "is_error": failed}]}}
-    said = answers_of(given, text) if asked and root and not failed else {}
+    said = answers_of(given, text) if asked and root and not failed and isinstance(text, str) else {}
     line["toolUseResult"] = {"answers": said, "questions": card_of(given).get("questions")} if said else {"isError": failed}
     if said:
         line.update(origin={"kind": "human"}, sourceToolAssistantUUID=ident(f"{call}:call"))
