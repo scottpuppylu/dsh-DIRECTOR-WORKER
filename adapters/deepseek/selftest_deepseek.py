@@ -3503,6 +3503,8 @@ def used():
         k.K32GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD]
         k.K32GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(c), c.cb)
         return c.peak / 1048576
+    if sys.platform.startswith("linux"):  # not ru_maxrss: Linux starts it at what the process that started this one took, and then nothing here grows
+        return next(int(row.split()[1]) for row in open("/proc/self/status") if row.startswith("VmHWM")) / 1024
     import resource
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1048576 if sys.platform == "darwin" else 1024)
 spec = importlib.util.spec_from_file_location("m", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -3516,7 +3518,8 @@ def test_ki_427_dsh_a_long_log_is_read_piece_by_piece(tmp):
     """6.0.0+ds.13 KI-427: a DSH log, its copy, an --events file and a cache file are read a piece at a time. With a log of 60 MB of text the
     copy the guard needs, the hash of a log and the look for loaded rules take under 40 MB of memory in Python, a log cut in its last frame gives
     all before it with a warning, a magic number inside a frame is no border, a character over two pieces of the log stays whole, a line
-    separator inside a text is no end of a line, and a cache file over the limit is named, not read as empty. One mutant."""
+    separator inside a text is no end of a line, and a cache file over the limit is named, not read as empty. A cut frame is seen with a Node
+    that does not report one, too; a damaged frame is named, and a conversation with such a hole gives no consent. Two mutants."""
     project, env, session, say = talk(tmp)
     dsh = load(HERE / "dsh_session.py", "dsh_session_long")
     log = say([said(1, "先看看\u2028再說")])
@@ -3566,6 +3569,37 @@ def test_ki_427_dsh_a_long_log_is_read_piece_by_piece(tmp):
     require(done.returncode == 0, tail(done.stderr))
     events, notes = dsh.read_events(short)
     require([e["type"] for e in events] == ["a", "b"] and events[1]["t"] == "字" and len(notes) == 1, f"a magic number inside: {events} {notes}")
+    # a Node that says nothing about a cut frame (22.22.2 and 24.14.1 do that) hides nothing; a frame that is damaged is named and the rest is read
+    quiet = tmp / "quiet.js"
+    write(quiet, "const z=require('zlib'),real=z.zstdDecompressSync;z.zstdDecompressSync=(b,o)=>{try{return real(b,o);}catch(e){return Buffer.alloc(0);}};")
+    zstd = "const z=require('zlib'),fs=require('fs');const c=s=>z.zstdCompressSync(Buffer.from(s+'\\n'));"
+    three = zstd + "const bad=c('{\"type\":\"b\"}');bad[4]|=8;fs.writeFileSync(process.argv[1],Buffer.concat([c('{\"type\":\"a\"}'),bad,c('{\"type\":\"c\"}')]))"
+    hurt = tmp / "hurt.jsonl.zstd"
+    done = subprocess.run([dsh.require_node(), "-e", three, str(hurt)], capture_output=True, encoding="utf-8")
+    require(done.returncode == 0, tail(done.stderr))
+    source = (HERE / "dsh_session.py").read_text(encoding="utf-8")
+    loose = load(HERE / "dsh_session.py", "dsh_session_loose", source.replace("  return buf.length < at ? 0 : at;", "  return Math.min(buf.length, at);"))
+    events, notes = dsh.read_events(hurt)
+    require([e["type"] for e in events] == ["a", "c"] and len(notes) == 1 and notes[0].endswith("skipped"), f"a damaged frame: {events} {notes}")
+    whole, kept = log.read_bytes(), os.environ.get("NODE_OPTIONS")
+    os.environ["NODE_OPTIONS"] = f'--require "{quiet.as_posix()}"'
+    try:
+        for name, less in (("one byte", 1), ("nine", 9), ("all but its start", 60)):
+            short.write_bytes(whole[:-less])
+            events, notes = dsh.read_events(short)
+            require(len(events) == 2 + 2 * 1150 and any("last frame not decoded" in note for note in notes), f"a cut log, {name}, a Node that says nothing: {len(events)} {notes}")
+        require(not any("last frame not decoded" in note for note in loose.read_events(short)[1]), "mutant a cut frame counts as whole: not caught")
+        first = log.with_name("first.jsonl.zstd")
+        first.write_bytes(whole[:40])
+        require(dsh.decode_header(first)[0] is None and dsh.decode_header(log)[0]["id"] == session, "the header of a log whose first frame is cut")
+    finally:
+        os.environ.pop("NODE_OPTIONS")
+        os.environ.update({"NODE_OPTIONS": kept} if kept is not None else {})
+    good = log.read_bytes()
+    log.write_bytes(hurt.read_bytes())
+    got = child(HERE / "dsh_consent.py", "[m.copy_of(arg[0]) is None, m.why_not(arg[0])]", session)["got"]
+    require(got[0] and "a part of the log cannot be read" in got[1], f"a log with a hole is taken for the whole conversation: {got}")
+    log.write_bytes(good)
     # a cache file over the limit
     dsh.PROJECTION_LIMIT = 1000
     write(tmp / "cache" / "s1.json", json.dumps({"record": {"rows": {}}, "pad": "x" * 2000}))
@@ -3578,7 +3612,7 @@ def test_ki_427_dsh_a_long_log_is_read_piece_by_piece(tmp):
     module = tmp / "dsh_session.py"
     module.write_text(source.replace("yield from events_of(lines, warnings)\n\n\ndef iter_events", "yield from events_of(lines.read().split(b'\\n'), warnings)\n\n\ndef iter_events"), encoding="utf-8")
     require(child(module, count % "file_events", plain)["grew"] > 40, "mutant whole file not caught")
-    return "MB: " + ", ".join(f"{name} {row['grew']:.0f}" for name, row in cost.items()) + f"; {copy['seconds']:.1f} s, again {again['seconds']:.1f} s; 1 mutant caught"
+    return "MB: " + ", ".join(f"{name} {row['grew']:.0f}" for name, row in cost.items()) + f"; {copy['seconds']:.1f} s, again {again['seconds']:.1f} s; 2 mutants caught"
 
 
 def test_ki_347_dsh_reminders_reach_the_model(tmp):

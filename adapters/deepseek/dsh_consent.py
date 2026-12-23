@@ -332,6 +332,16 @@ def transcript_of(session):
     return copy_of(session)
 
 
+def all_of(dsh, log):
+    """Every event of the log. A part in the middle that cannot be read may be where he said stop: then nothing of the log counts.
+    A last frame that is cut off is a log DSH is still writing."""
+    notes = []
+    yield from dsh.iter_events(log, notes)
+    lost = next((note for note in notes if note.endswith("skipped")), None)
+    if lost:
+        raise dsh.DecodeError(f"a part of the log cannot be read: {lost}")
+
+
 def copy_of(session):
     """The copy of the conversation DSH keeps under this id, made now from its log; None when there is no such log or it
     cannot be read (why_not() has the reason): the base then says the conversation cannot be read, never yes."""
@@ -344,7 +354,7 @@ def copy_of(session):
         if not logs:
             _WHY[session] = "DSH 的紀錄裡沒有這個對話"
             return None
-        copy = export(session, dsh.iter_events(logs[-1], []))
+        copy = export(session, all_of(dsh, logs[-1]))
         _WHY.pop(session, None)
         return copy
     except Exception as error:  # noqa: BLE001 - whatever it was, the words cannot be read

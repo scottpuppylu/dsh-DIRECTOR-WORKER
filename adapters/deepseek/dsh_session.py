@@ -65,19 +65,23 @@ ROOT_AGENT = "lead"
 _DECODER = r"""
 const fs = require('fs'), zlib = require('zlib');
 const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-function positions(buf) {
-  const out = [];
-  let i = 0;
+// Where the zstd frame at the start of BUF ends, read from its own block sizes (RFC 8878 3.1.1): 0 when BUF does not hold all of
+// it yet, -1 when it is no such frame. Many Node versions (22.22.2 and 24.14.1 were tried) decode a cut frame without an error and
+// give what they have, so "it decompressed" does not say that a frame is whole.
+function frameEnd(buf) {
+  if (buf.length < 5) return 0;
+  if (!buf.subarray(0, 4).equals(MAGIC)) return -1;
+  const how = buf[4], single = how >> 5 & 1;
+  let at = 5 + (single ? 0 : 1) + [0, 1, 2, 4][how & 3] + [single, 2, 4, 8][how >> 6];
   for (;;) {
-    const k = buf.indexOf(MAGIC, i);
-    if (k < 0) break;
-    out.push(k);
-    i = k + 4;
+    if (buf.length < at + 3) return 0;
+    const head = buf.readUIntLE(at, 3), type = head >> 1 & 3;
+    if (type === 3) return -1;
+    at += 3 + (type === 1 ? 1 : head >> 3);
+    if (head & 1) break;
   }
-  return out;
-}
-function frameText(buf, start, end) {
-  return zlib.zstdDecompressSync(buf.subarray(start, end)).toString('utf8');
+  at += how & 4 ? 4 : 0;
+  return buf.length < at ? 0 : at;
 }
 const PIECE = 4 * 1024 * 1024;
 function put(data) {
@@ -88,8 +92,7 @@ function put(data) {
   }
 }
 // 6.0.0+ds.13 (KI-427): the log is read a piece at a time and each frame goes out as soon as it is decoded; a log is never held whole.
-// Split on the zstd magic but keep only splits that really decompress: a magic sequence inside compressed data is
-// not a frame boundary, so a candidate that fails is skipped and the frame is merged with the next candidate.
+// A frame ends where its own block sizes say: the magic bytes inside a frame are no border.
 function decode(f) {
   const fd = fs.openSync(f, 'r');
   try {
@@ -106,25 +109,26 @@ function decode(f) {
     while ((first = buf.indexOf(MAGIC)) < 0 && more()) { /* until the first frame */ }
     if (first < 0) return ['no zstd frame found'];
     buf = buf.subarray(first);
-    let at = 4;
+    const notes = [];
     while (buf.length) {
-      const k = buf.indexOf(MAGIC, at);
-      if (k < 0) {
-        const seen = buf.length;
-        if (more()) { at = Math.max(4, seen - 3); continue; }
-        try { put(zlib.zstdDecompressSync(buf)); return []; }
-        catch (e) {
-          if (e.code === 'EPIPE') throw e;
-          return ['last frame not decoded (' + String(e && e.message || e) + '); the session may still be being written'];
-        }
+      let end = frameEnd(buf);
+      if (end === 0) {
+        if (more()) continue;
+        return [...notes, 'last frame not decoded (it is cut off); the session may still be being written'];
       }
-      let out = null;
-      try { out = zlib.zstdDecompressSync(buf.subarray(0, k)); } catch (e) { at = k + 4; continue; }
-      put(out);
-      buf = buf.subarray(k);
-      at = 4;
+      if (end > 0) {
+        let out = null;
+        try { out = zlib.zstdDecompressSync(buf.subarray(0, end)); }
+        catch (e) { notes.push('a frame not decoded (' + String(e && e.message || e) + '); skipped'); }
+        if (out) put(out);
+      } else {
+        while ((end = buf.indexOf(MAGIC, 1)) < 0 && more()) { /* until the next frame */ }
+        notes.push('bytes that are no zstd frame; skipped');
+        if (end < 0) return notes;
+      }
+      buf = buf.subarray(end);
     }
-    return [];
+    return notes;
   } finally {
     fs.closeSync(fd);
   }
@@ -146,24 +150,13 @@ function readPrefix(f, maxBytes) {
   }
 }
 function extractHeader(buf) {
-  const pos = positions(buf);
-  if (!pos.length) {
-    return { ok: false, line: null, incomplete: false, warnings: ['no zstd frame found'] };
-  }
-  let start = pos[0], cand = 1, text = '';
+  let start = buf.indexOf(MAGIC), text = '';
+  if (start < 0) return { ok: false, line: null, incomplete: false, warnings: ['no zstd frame found'] };
   while (text.indexOf('\n') < 0 && start < buf.length) {
-    let done = false;
-    while (cand < pos.length) {
-      const end = pos[cand];
-      try { text += frameText(buf, start, end); start = end; cand++; done = true; break; }
-      catch (e) { cand++; }
-    }
-    if (!done) {
-      try { text += frameText(buf, start, buf.length); start = buf.length; }
-      catch (e) {
-        return { ok: false, line: null, incomplete: true, warnings: ['last frame not decoded'] };
-      }
-    }
+    const rest = buf.subarray(start), end = frameEnd(rest);
+    try { if (end > 0) text += zlib.zstdDecompressSync(rest.subarray(0, end)).toString('utf8'); } catch (e) { return { ok: false, line: null, incomplete: false, warnings: ['first frame not decoded'] }; }
+    if (end <= 0) return { ok: false, line: null, incomplete: end === 0, warnings: ['last frame not decoded'] };
+    start += end;
   }
   const nl = text.indexOf('\n');
   const line = (nl >= 0 ? text.slice(0, nl) : text).replace(/^\uFEFF/, '').trim();
