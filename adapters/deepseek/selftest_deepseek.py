@@ -3428,6 +3428,9 @@ def test_ki_422_dsh_back_to_the_version_before(tmp):
     put_in(REPO)  # forward again, and a rollback that was cut off between the two folders
     at(new)
     code, out = run(home / "tools" / "install.py", "rollback", "--to", home / "tools", "--version", "5.1.0+ds.12", "--execute")
+    require(code == 2 and "install_deepseek.py" in out and "--execute" in out, f"the base tools alone are sent to this command: {tail(out)}")
+    at(new)
+    code, out = run(home / "tools" / "install.py", "rollback", "--platform-done", "--to", home / "tools", "--version", "5.1.0+ds.12", "--execute")  # as when this command was cut off after the tools
     require(code == 0, f"the base tools alone: {tail(out)}")
     code, out = run(*back, "--execute")
     require(code == 0 and "ROLLBACK_DEEPSEEK: DONE" in out, f"finish: {tail(out)}")
