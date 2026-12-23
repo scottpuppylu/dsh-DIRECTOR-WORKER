@@ -113,7 +113,8 @@ def export(sessions, iso_from_ms):
                 continue
             when = event.get("time")
             stamp = iso_from_ms(when) if isinstance(when, (int, float)) and not isinstance(when, bool) else None
-            lines.append(json.dumps({"role": role, "content": text, "timestamp": stamp}, ensure_ascii=False))
+            sender = {"origin": {"kind": "human"}} if role == "user" else {}  # speaker(): the log says he typed it (base KI-018 asks who sent it)
+            lines.append(json.dumps({"role": role, "content": text, "timestamp": stamp, **sender}, ensure_ascii=False))
             users += role == "user"
             agents += role == "assistant"
     return "".join(line + "\n" for line in lines), users, agents
