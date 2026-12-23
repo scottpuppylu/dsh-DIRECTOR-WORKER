@@ -3141,7 +3141,7 @@ def test_ki_372_dsh_a_delete_stays_on_the_list_he_answered(tmp):
     expect("nothing on record", "dsh_guard", 2, *ask, "rm old-a.txt", env=env, says=["G10", "not released", "dsh_consent.py"])
     grant(1, *both, context=(), says=["REFUSED", row_id(rows[0])])  # his words alone name nothing; the message to cite is shown
     grant(1, *both, "keep.txt", says="keep.txt")
-    grant(1, "rm", "$OLD", says="whole name of every file")
+    grant(1, "rm", "$OLD", says=["REFUSED", "刪除要點名"])  # KI-437: a name he was not shown
     grant(0, *both)
     expect("what he answered", "dsh_guard", 0, *ask, "rm old-a.txt old-b.txt", env=env, says=["NOTE", "好，清掉"])
     expect("PowerShell", "dsh_guard", 0, "--shell", "powershell", "--cwd", project, "--command",
