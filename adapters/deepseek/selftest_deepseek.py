@@ -622,6 +622,12 @@ def setup_check(tmp):
     write(resume / "RESUME_STATE.md", "# RESUME_STATE\nnothing here\n")
     expect("RESUME_STATE without its four lines", "dsh_setup_check", 1, resume, says=["RESUME_STATE", "FAIL"])
     expect("--json", "dsh_setup_check", 0, "--json", good, says='"problems"')
+    # 6.0.0+ds.13 (KI-404): a question about <canvas> is one; what the template leaves blank, or nothing but a <...>, is not filled in
+    entry = "\nID: OD-9\nSTATUS: open\nQUESTION: {}\nOPTIONS: A / B\nRECOMMENDED: A\nSOURCE: NONE\nANSWER:\n"
+    pending = (good / "PO_PENDING.md").read_text(encoding="utf-8")
+    for question, code in (("要用 <canvas> 還是 <svg>？", 0), ("List<int> 改成陣列好嗎", 0), ("畫面 a<b 時要不要提醒", 0), ("<一句話>", 1), ("要改 <一句話>", 1), ("<TBD>", 1)):
+        write(good / "PO_PENDING.md", pending + entry.format(question))
+        expect(f"QUESTION: {question}", "dsh_setup_check", code, good)
     return "pass + missing / empty / garbage / no INDEX / two PENDING_METHOD / RESUME failed"
 
 
@@ -3260,6 +3266,54 @@ def test_ki_408_dsh_words_go_to_the_model(tmp):
     return "the base group passes without the light default; light is no loosening here"
 
 
+def test_ki_422_dsh_back_to_the_version_before(tmp):
+    """6.0.0+ds.13 KI-422: one command takes the base tools and the adapter back together, takes out the push check the older version
+    does not have, keeps the project's own files, and finishes a rollback that was cut off after the tools. The checks work at each step."""
+    old = tmp / "old"
+    shutil.copytree(REPO, old, ignore=shutil.ignore_patterns(".git", "__pycache__", "_work", ".dw_state"))
+    write(old / "VERSION", "5.1.0+ds.12\n")
+    (old / "adapters" / "deepseek" / "dsh_push_check.py").unlink()
+    repo = git_repo(tmp / "game")
+    home = repo / "DIRECTOR"
+    home.mkdir()
+    adapter = home / "adapters" / "deepseek"
+
+    def put_in(rules):
+        for tool, to in ((rules / "tools" / "install.py", home / "tools"), (rules / "adapters" / "deepseek" / "install_deepseek.py", home)):
+            code, out = run(tool, "install", "--to", to, "--execute")
+            require(code == 0, f"install from {rules.name}: {tail(out)}")
+
+    def at(want):
+        for folder in (home / "tools", adapter):
+            found = json.loads((folder / "INSTALL_MANIFEST.json").read_text(encoding="utf-8"))["version"]
+            require(found == want, f"{folder.name} is {found}, not {want}")
+        for command, code in (("git push --force origin main", 2), ("git status", 0)):
+            require(run(adapter / "dsh_guard.py", "--command", command, cwd=repo)[0] == code, f"{want}: {command}")
+    new = (REPO / "VERSION").read_text(encoding="utf-8").strip()
+    back = [adapter / "install_deepseek.py", "rollback", "--to", home]
+    put_in(old)
+    at("5.1.0+ds.12")
+    put_in(REPO)
+    require(run(*back, "--version", "4.0.0+ds.9")[0] == 2, "a version with no backup")
+    write(adapter / "mine.md", "mine\n")
+    code, out = run(*back)
+    require(code == 0 and "ROLLBACK_DEEPSEEK: DRY_RUN" in out, f"dry run: {tail(out)}")
+    at(new)
+    code, out = run(*back, "--execute")
+    require(code == 0 and "ROLLBACK_DEEPSEEK: DONE version=5.1.0+ds.12" in out, f"rollback: {tail(out, 2000)}")
+    at("5.1.0+ds.12")
+    require((adapter / "mine.md").is_file(), "the project's own file is gone")
+    require("dw-dsh-push" not in git(repo, "config", "--local", "--list"), "the push check is still in git")
+    put_in(REPO)  # forward again, and a rollback that was cut off between the two folders
+    at(new)
+    code, out = run(home / "tools" / "install.py", "rollback", "--to", home / "tools", "--version", "5.1.0+ds.12", "--execute")
+    require(code == 0, f"the base tools alone: {tail(out)}")
+    code, out = run(*back, "--execute")
+    require(code == 0 and "ROLLBACK_DEEPSEEK: DONE" in out, f"finish: {tail(out)}")
+    at("5.1.0+ds.12")
+    return "tools and adapter go back together, push check out, own file kept, a cut-off one is finished"
+
+
 def test_ki_418_dsh_a_worker_uses_no_yes(tmp):
     """6.0.0+ds.13 KI-418: a yes for one time counts in the conversation the user gave it in. dsh_guard.py and the push check took the
     conversation a record came from for the one that asked, so a worker's push went with it. Now it is the one DSH names (DSH_SESSION_ID): a
@@ -3955,7 +4009,7 @@ def main(argv=None):
                                test_c4s2b_dsh_config_keys_from_base,
                                test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
-                               test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_408_dsh_words_go_to_the_model, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
+                               test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_408_dsh_words_go_to_the_model, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,

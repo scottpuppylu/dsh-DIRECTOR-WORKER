@@ -88,12 +88,31 @@ CLAUDE_ONLY_KEYS = ("window", "plugins_off", "hooks", "protect_director", "direc
                     "guard_profile", "guard_mode")
 
 
+def blanks():
+    """What the templates leave to fill in: the <...> of PO_PENDING.md and DIRECTOR_FILES.md, or None when neither can be read."""
+    texts = []
+    for name in ("PO_PENDING.md", "DIRECTOR_FILES.md"):
+        try:
+            texts.append((HERE.parent.parent / "templates" / name).read_text(encoding="utf-8-sig"))
+        except OSError:
+            pass
+    return {m.group(0) for text in texts for m in PLACEHOLDER.finditer(text)} if texts else None
+
+
+def blank_left(value):
+    """The blank still in VALUE, a re match, or None. 6.0.0+ds.13 (KI-404): a <...> of the template, or a value that is nothing but one;
+    `要用 <canvas> 還是 <svg>？` is a question about them. With no template to compare with, every <...> counts, as before."""
+    bare, known = CODE.sub("", value), blanks()
+    return next((found for found in PLACEHOLDER.finditer(bare)
+                 if known is None or found.group(0) in known or not PLACEHOLDER.sub("", bare).strip(" \t，,;；。、")), None)
+
+
 def filled(name, value, problems):
     """The value must be written out: not empty, not ..., not a placeholder."""
     if value.strip() in ("", "...", "…"):
         problems.append(f"{name}: empty")
         return
-    found = PLACEHOLDER.search(CODE.sub("", value))
+    found = blank_left(value)
     if found:
         problems.append(f"{name}: placeholder left: {found.group(0)}")
 
@@ -174,7 +193,7 @@ def check_po_pending(text, problems, notes):
         if source and not re.fullmatch(r"(?i)\s*NONE\s*", source):
             filled(f"{label}: SOURCE", source, problems)
         answer = entry["fields"].get("ANSWER", ("", 0))[0]
-        has_answer = answer.strip() not in ("", "...", "…", "NONE") and not PLACEHOLDER.search(CODE.sub("", answer))
+        has_answer = answer.strip() not in ("", "...", "…", "NONE") and not blank_left(answer)
         if status in ("answered", "closed") and not has_answer:
             problems.append(f"{label}: STATUS {status} needs a real ANSWER")
         elif status == "open" and has_answer:

@@ -637,7 +637,7 @@ Standard 和 Strict 還有安全閘門：鎖定測試、計畫閘門、1 輪停�
 | 項目 | Claude 版 | dshdw（本 repo） |
 |---|---|---|
 | 平台 | Claude Code／Claude Desktop | DeepSeek Harness 桌面版 |
-| 模型 | Opus／Sonnet／Haiku 等 | 只有 `deepseek-flash`；差別在 effort（off／low／high／max） |
+| 模型 | Claude 的各級模型 | 帳號列出的 DeepSeek 模型；差別主要在 effort（off／low／high／max） |
 | 開 worker | 開新 session（`start_session`） | `subagent` 開具名子代理（w1、w2…） |
 | 傳訊息 | SendMessage | `send_message` |
 | 看 worker | list_sessions／get_session | `list_agents`＋讀 `RESUME_STATE` |
@@ -648,11 +648,11 @@ Standard 和 Strict 還有安全閘門：鎖定測試、計畫閘門、1 輪停�
 | 選擇頁 | 網頁選擇題＋成品截圖 | 對話附圖＋`ask_user_question` |
 | 自動阻擋 | PreToolUse hook（hook_guard.py），動手前就擋 | **沒有事前檢查**；靠沙箱、核准政策、工單範圍和事後檢查 |
 | 打轉偵測 | `loop_guard.py`（2.4.0：動手前提醒，也能事後查） | `dsh_audit.py loops`（事後翻紀錄，類別和門檻照 2.4.0） |
-| 中斷後接回 | `resume_inject.py`（2.4.0：重開或壓縮時自動跑） | 同一支，AI 照規則自己先跑一次 |
-| 提示注入警告 | `inject_scan.py`（2.4.0：工具結果旁即時警告） | `dsh_audit.py inject`（事後掃紀錄裡的工具輸出） |
+| 中斷後接回 | `resume_inject.py`（2.4.0：重開或壓縮時自動跑） | 同一支，AI 照規則自己先跑一次；換手清單對不起來由 `dsh_audit.py checkin` 說 |
+| 提示注入警告 | `inject_scan.py`（2.4.0：工具結果旁即時警告） | 開工、派工、收工時由 `dsh_audit.py` 補說；`dsh_audit.py inject` 掃整份紀錄 |
 | 容器 worker | 有 | 沒有（平台不支援） |
 | 排程喚醒 | 背景計時器／排程任務 | `schedule_create`（只有你明確要求才建；開始提示詞第 6 點已替你要求喚醒，總監自己排） |
-| 上下文 | 壓縮門檻 250000、98% 停工線 | 自動壓縮；視窗 1,048,576 tokens |
+| 上下文 | 壓縮門檻 40 萬、98% 停工線 | 自動壓縮；視窗 1,048,576 tokens |
 
 搬不過來的部分與理由，見本資料夾 [README.md](README.md) 的「拿掉（NOT_PORTED）」表（在 repo 和裝好的 `DIRECTOR/adapters/deepseek/` 都對）。
 

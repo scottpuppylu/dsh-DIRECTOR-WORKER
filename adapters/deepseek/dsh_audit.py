@@ -1699,7 +1699,7 @@ def work_reminders(copy, home, session):
         times = [datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() for at in spoken if at]
         for number, (_, at, cwd, part, output) in enumerate(todo, 1):
             now = datetime.datetime.fromisoformat(at.replace("Z", "+00:00")) if at else None
-            name, asked = part["name"], part.get("input") if isinstance(part.get("input"), dict) else {}
+            name, asked = {"send_message": "SendMessage"}.get(part["name"], part["name"]), part.get("input") if isinstance(part.get("input"), dict) else {}
             call = {"session_id": session, "tool_name": name, "tool_input": asked, "tool_response": output, "cwd": cwd or str(home.parent)}
             if number == len(todo) or rules.WRITE_TOOLS.match(name):  # these look at the conversation too; once is enough
                 call["transcript_path"] = copy

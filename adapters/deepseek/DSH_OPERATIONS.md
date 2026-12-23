@@ -5,7 +5,7 @@
 
 ## 先看平台
 
-- 模型只有 `deepseek-flash`；思考程度 `off / low / high / max`。總監自己的模型與 effort 由 PO 在 DSH 設定：composer 的模型控制項或 `/model` 選單，套用到下一個請求（進行中的 step 不變）；新 session 的預設值在 Settings → Models。worker 開工時指定、不能中途改（`docs/05`）。
+- 模型：總監和 worker 用帳號能用的最新一代，名稱不寫死，開 worker 前看 `list_subagent_models` 當時列出的；思考程度 `off / low / high / max`。總監自己的模型與 effort 由 PO 在 DSH 設定：composer 的模型控制項或 `/model` 選單，套用到下一個請求（進行中的 step 不變）；新 session 的預設值在 Settings → Models。worker 開工時指定、不能中途改（`docs/05`）。
 - 總監＝根 session（代理名 `lead`）；worker＝用 `subagent` 工具開的具名子代理。子代理共享同一個檔案系統、可指定 cwd、可續談、會回完成通知。
 - 同一棵樹最多 8 個作用中子代理、委派深度 1（worker 不能再開子代理）；這兩個上限在 DSH「設定 → 子代理」。
 - 總監必須是**根 session**：DSH 只讓根代理使用 `ask_user_question`、排程與 goal/plan 權限；被開成子代理的「總監」會直接被拒。
@@ -50,7 +50,7 @@
 | 動作紀錄 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py build --session <agent> --out <D>/research/audit-<日期>.jsonl`（`--project-dir <REPO>` 抓整個工作區） | 事後從 session 紀錄重建，不是即時 hook；給 `report_vs_audit.py` 和 gate 審查用。子代理 session 記在總監 session 的啟動資料夾下，所以 `--project-dir <worker 的 worktree>` 抓不到 worker。input 經 secret_mask 後最多記 500 字，長指令尾端會截斷。 |
 | 開工和壓縮後（6.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py checkin`（在專案資料夾跑，自己找對話和設定）；`dsh_dispatch.py` 每次派工也會先跑一次 | 印出等著給總監的提醒，一次最多三則；其餘寫還有幾則、全文在哪個檔，下一次再列。`NOT_CHECKED` 是沒查到，不是沒有提醒。只提醒，不擋派工。 |
 | 收工（4.0.0），一定要跑 | `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py closeout --session <總監 session id> --config director_work.json`（4.0.0+ds.9 起裡面也跑 guard，只查這個 session 和它的子代理） | 沒有 Stop hook：closeout 把最後回覆交給基板 `stop_gate.py`（N2／N13／N16／N17）和 `lang_check.py --po`，再用 guard 查危險指令和總監寫檔，任一 FAIL／ERROR 照 NEXT 做完再收。6.0.0：印 `REMINDER` 的是專案信箱裡等著給你的提醒（要求沒進成品、使用者後來說的話），收工前逐條處理。都是事後檢查，不是即時擋。 |
-| 使用者同意推送或刪除（6.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_consent.py messages` 找到那則話，`grant --message <編號> -- <指令>` 記一次，再用 `dsh_guard.py --command "<指令>"` 確認 | 基板文件寫的 `tools/consent.py` 在 DSH 用這一支，它自己找目前的對話。讀懂意思的是總監，不請使用者再說一次、也不請他打指令（`README.md`「使用者的同意」）。 |
+| 使用者同意推送或刪除（6.0.0） | `python -I -X utf8 <D>/adapters/deepseek/dsh_consent.py messages` 找到那則話，`grant --message <編號> -- <指令>` 記一次，再用 `dsh_guard.py --command "<指令>"` 確認 | 基板文件寫的 `tools/consent.py` 在 DSH 用這一支，它自己找目前的對話。讀懂意思的是總監，不請使用者再說一次、也不請他打指令（`README.md`「使用者的同意」）。`dsh_guard.py` 的結束碼：0 可以跑，1 有提醒、讀了再決定，2 不要跑（沒有同意紀錄、讀密鑰、暫停中，或檢查沒跑成）。只有總監能記、能用：工作線要推送或刪除就回報總監（`DSH_WORKER_RECORD`）。一次推送會被查兩次（自己先跑 `dsh_guard.py`、git 送出前再查），只算用掉一次同意。目前是哪個對話，看 DSH 放在指令視窗的 `DSH_SESSION_ID`；要指定別的，設 `DW_SESSION_ID`。 |
 
 ## lead 開工第一步（2.3.0-ds.5）
 
@@ -84,8 +84,8 @@
 
 ## DSH 實機注意（2026-11-14 試跑踩到的；2.2.5-ds.5 從 docs/13 搬來）
 
-- **子代理的模型路由**：開子代理時 `provider` 要寫 lead 自己在用的那個。這台是 `deepseek-account`，所以寫 `subagent({name, prompt, provider: "deepseek-account", model: "deepseek-flash", reasoning_effort: "high"})`。
-  - 寫成 `provider: "deepseek"`（也就是 `deepseek/deepseek-flash`）會被 DSH 拒絕。
+- **子代理的模型路由**：開子代理時 `provider` 要寫 lead 自己在用的那個。這台是 `deepseek-account`，所以寫 `subagent({name, prompt, provider: "deepseek-account", model: "<list_subagent_models 列出的>", reasoning_effort: "high"})`。
+  - 寫成 `provider: "deepseek"` 會被 DSH 拒絕。
   - 不確定時先跑 `list_subagent_models({provider: "deepseek-account"})` 看可用的組合。
   - 用 API 金鑰登入的機器，provider 是 `deepseek-official`，同樣先用 `list_subagent_models` 確認。
 - **GATE_VERDICT 的 ORDER 行**：要以工單編號開頭，只寫工單檔名，例如 `ORDER: WO-101-clamp.md REVISION 1`。

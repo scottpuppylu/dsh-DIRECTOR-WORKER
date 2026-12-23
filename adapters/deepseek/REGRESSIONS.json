@@ -277,6 +277,14 @@
       "expect": "the base reminders said before and after a tool call, the polling hint, the planted-instruction warning and the handover check come with dsh_audit.py checkin / closeout, once each, none for ordinary work",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_422_dsh_back_to_the_version_before",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "expect": "install_deepseek.py rollback takes tools and adapter back together, takes out the push check, keeps the project's own files and finishes a rollback that was cut off; the checks answer at each step",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }
