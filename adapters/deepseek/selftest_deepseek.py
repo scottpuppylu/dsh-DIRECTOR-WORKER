@@ -2568,7 +2568,7 @@ def test_c4v_dsh_rule_ids(tmp):
     BLOCK_RULES table VARIANT.json block_rule_modules names, and rules_purpose_check.py runs its negatives through
     false_block_probe; the probe must stop a real positive too, else it would pass anything."""
     guard = load(HERE / "dsh_guard.py", "dsh_guard_c4v_ids")
-    want = {"DSH_GIT_DISCARD", "DSH_GIT_DELETE_REF", "DSH_KILL_BY_NAME"}
+    want = {"DSH_GIT_DISCARD", "DSH_GIT_DELETE_REF", "DSH_KILL_BY_NAME", "DSH_WORKER_RECORD"}  # the last one since 6.0.0
     require({r["id"] for r in guard.BLOCK_RULES} == want, f"c4v ids: BLOCK_RULES ids {[r['id'] for r in guard.BLOCK_RULES]}")
     for line, rule in (("git reset --hard", "DSH_GIT_DISCARD"), ("git clean -fd", "DSH_GIT_DISCARD"),
                        ("git branch -D old", "DSH_GIT_DELETE_REF"), ("git worktree remove w", "DSH_GIT_DELETE_REF"),
@@ -2576,6 +2576,11 @@ def test_c4v_dsh_rule_ids(tmp):
         ids = [hit[1] for hit in guard.builtin_hits(guard.simple_commands(line))]
         require(ids == [rule], f"c4v ids: {line!r} gave {ids}, want [{rule}]")
         require(guard.false_block_probe(rule, line), f"c4v ids: false_block_probe does not stop the positive {line!r}")
+    require(guard.false_block_probe("DSH_WORKER_RECORD", "python x/dsh_consent.py grant --message aaaaaaaa -- git push origin main"),
+            "c4v ids: false_block_probe does not stop a record")
+    push = load(HERE / "dsh_push_check.py", "dsh_push_c4v_ids")
+    require([r["id"] for r in push.BLOCK_RULES] == ["DSH_PUSH_NOT_AGREED"] and push.false_block_probe("DSH_PUSH_NOT_AGREED", "git -C a push origin main"),
+            "c4v ids: the push check")
     for path in sorted(HERE.glob("*.py")):
         if path.name.startswith("selftest"):
             continue
@@ -2584,7 +2589,7 @@ def test_c4v_dsh_rule_ids(tmp):
                            and re.fullmatch(r"G\d+", n.value)})
         require(not borrowed, f"c4v ids: {path.name} still uses base G-numbers {borrowed}")
     variant = json.loads((HERE / "VARIANT.json").read_text(encoding="utf-8"))
-    require("adapters/deepseek/dsh_guard.py" in (variant.get("block_rule_modules") or []),
+    require({"adapters/deepseek/dsh_guard.py", "adapters/deepseek/dsh_push_check.py"} <= set(variant.get("block_rule_modules") or []),
             f"c4v ids: VARIANT.json block_rule_modules {variant.get('block_rule_modules')!r} lacks dsh_guard.py")
     got, out = run(BASE_TOOLS / "rules_purpose_check.py", "check", "--tools-dir", BASE_TOOLS)
     require(got == 0 and not out.strip(), f"c4v ids: rules_purpose_check exit {got}: {tail(out)}")
@@ -2675,19 +2680,19 @@ def test_c4s_dsh_block_rows_registered(tmp):
     with them (no RULE_NO_PURPOSE: it reads that table for the purpose, why not only remind, the exit and 3 or more
     counter-examples). Two mutants in a copy of tools/ and adapters/deepseek/ must fail: a table entry left with 2
     counter-examples, and a block row whose id is in no table."""
-    want = {"DSH_GIT_DISCARD", "DSH_GIT_DELETE_REF", "DSH_KILL_BY_NAME"}
+    want = {"DSH_GIT_DISCARD", "DSH_GIT_DELETE_REF", "DSH_KILL_BY_NAME", "DSH_WORKER_RECORD", "DSH_PUSH_NOT_AGREED"}  # the last two since 6.0.0
     path = HERE / "RULES_REGISTRY.json"
     require(path.is_file(), "c4s rows: no adapters/deepseek/RULES_REGISTRY.json")
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = {r.get("id"): r for r in data.get("rules", []) if isinstance(r, dict)}
     blocks = {rid for rid, r in rows.items() if r.get("form") == "block"}
     guard = load(HERE / "dsh_guard.py", "dsh_guard_c4s_rows")
-    table = {r["id"] for r in guard.BLOCK_RULES}
+    table = {r["id"] for r in guard.BLOCK_RULES + load(HERE / "dsh_push_check.py", "dsh_push_c4s_rows").BLOCK_RULES}
     require(blocks == want == table, f"c4s rows: block rows {sorted(blocks)}, BLOCK_RULES {sorted(table)}")
     for rid in sorted(want):
         row = rows[rid]
         require(row.get("layer") == "dsh" and str(row.get("source", "")).startswith("docs/08_safety_rules.md#")
-                and "adapters/deepseek/dsh_guard.py:builtin_hits" in row.get("enforced_by", [])
+                and ("adapters/deepseek/dsh_guard.py:builtin_hits" in row.get("enforced_by", []) or row.get("added") == "6.0.0")
                 and "test_c4s_dsh_block_rows_registered" in row.get("enforced_by", []), f"c4s rows: {rid} row {row}")
     base_rows = len(json.loads((BASE_TOOLS / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"])
     got, out = run(BASE_TOOLS / "rules_registry.py", "check", "--repo", REPO)
@@ -3261,7 +3266,7 @@ def test_ki_418_dsh_a_worker_uses_no_yes(tmp):
     expect("nobody knows who asks", "dsh_guard", 2, *ask, "git push origin main", env=nobody, says=["G02", "DW_SESSION_ID"])
     expect("the way out", "dsh_guard", 0, *ask, "git push origin main", env=dict(nobody, DW_SESSION_ID=session), says="NOTE")
     line = "python -I -X utf8 DIRECTOR/adapters/deepseek/dsh_consent.py "
-    expect("a worker is about to record", "dsh_guard", 2, *ask, line + "grant --message aaaaaaaa -- git push origin main", env=other, says=["CONSENT_BY_WORKER", "report the message", "[dsh_consent.py grant"])
+    expect("a worker is about to record", "dsh_guard", 2, *ask, line + "grant --message aaaaaaaa -- git push origin main", env=other, says=["DSH_WORKER_RECORD", "report the message", "[dsh_consent.py grant"])
     expect("the Director is about to", "dsh_guard", 0, *ask, line + "grant --message aaaaaaaa -- git push origin main", env=his)
     for harmless in (line + "status", 'echo "dsh_consent.py grant"', 'git log --grep "dsh_consent.py grant"', "git status"):
         expect(f"harmless: {harmless}", "dsh_guard", 0, *ask, harmless, env=other, says="OK")

@@ -17,6 +17,7 @@ install   adds the check and changes no hook the project has: git 2.54 and later
           runs the project's own one first (kept beside it as pre-push.before-dw), then this check. Hooks kept outside
           .git (core.hooksPath) are not touched: NOT_INSTALLED with the reason.
 remove    takes it out again and keeps it out (install_deepseek.py does not bring it back; install does).
+git push --dry-run sends nothing and still gets here: git does not say it is one.
 It cannot see: git push --no-verify, a push by another program (gh, a web page), a window the user took over from the AI.
 Last line PUSH_CHECK: INSTALLED|MISSING|OFF|NOT_INSTALLED|REMOVED; exit 0 / 1. Standard library only.
 """
@@ -36,6 +37,16 @@ OFF = "dw.dshpushcheck"
 MARK = "# DIRECTOR-WORK push check (dsh_push_check.py)"
 KEPT = "pre-push.before-dw"
 NONE = re.compile(r"0+")
+# What tools/rules_purpose_check.py reads (VARIANT.json block_rule_modules): why it stops, the way out, calls that must pass.
+BLOCK_RULES = [
+    {"id": "DSH_PUSH_NOT_AGREED",
+     "purpose": "a push the AI starts goes out only with the user's yes on record (KI-372, KI-418)",
+     "why_not_remind": "what is pushed is seen by others at once and cannot be called back",
+     "exit": "the Director records his words (dsh_consent.py grant) and pushes again; nobody asked him yet: ask him once; "
+             "a push he starts himself is never stopped",
+     "negatives": ["git commit -m 'git push later'", "git fetch origin", "git stash push -u -m WIP-1", "git log origin/main..main",
+                   "echo 'git push origin main'"]},
+]
 ABOUT_REPO = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY")
 
 
@@ -44,6 +55,12 @@ def guard():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def false_block_probe(rule_id, negative):
+    """Does git run this check for the command line NEGATIVE: only for a push (its pre-push hook)."""
+    check = guard().hook_guard()
+    return any(name == "git" and check.git_split(rest)[0] == "push" for name, rest in check.simple_commands(negative, "bash"))
 
 
 def git(repo, *args):

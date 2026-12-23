@@ -1,12 +1,12 @@
 {
   "schema": "dw-rules-registry/1",
-  "about": "The dsh variant's rules (5.0.0 C4S): how each normative sentence the DeepSeek adapter keeps by its own code is put into practice. tools/rules_registry.py check reads tools/RULES_REGISTRY.json plus this file. The three block rows name the ids of adapters/deepseek/dsh_guard.py BLOCK_RULES; their purpose, why a reminder is not enough, the allowed way and the counter-examples stay in that table (VARIANT.json block_rule_modules), which rules_registry (base C4B B1) and rules_purpose_check.py read. DSH has no hook before a tool call: dsh_guard.py stops (exit 2) with --mode block or while the pause flag exists, prints REMIND (exit 1) otherwise, and dsh_audit.py guard reports the same calls after the fact.",
+  "about": "The dsh variant's rules (5.0.0 C4S): how each normative sentence the DeepSeek adapter keeps by its own code is put into practice. tools/rules_registry.py check reads tools/RULES_REGISTRY.json plus this file. The block rows name the ids of BLOCK_RULES in adapters/deepseek/dsh_guard.py and dsh_push_check.py; their purpose, why a reminder is not enough, the allowed way and the counter-examples stay in that table (VARIANT.json block_rule_modules), which rules_registry (base C4B B1) and rules_purpose_check.py read. DSH has no hook before a tool call: dsh_guard.py says exit 2 for what the user is asked about first and has not agreed to (6.0.0, every mode), for a worker that records his words, while the project is paused and with --mode block, REMIND (exit 1) otherwise; git itself runs dsh_push_check.py before a push; dsh_audit.py guard reports the same calls after the fact.",
   "rules": [
     {
       "id": "DSH_GIT_DISCARD",
       "layer": "dsh",
       "source": "docs/08_safety_rules.md#git",
-      "sentence": "未 commit 的工作不丟掉：git reset --hard、git clean（-n／--dry-run 以外）、裸 git stash 和沒有 -m 的 git stash push，dsh_guard 判為 DSH_GIT_DISCARD；--mode block 時擋下（exit 2）",
+      "sentence": "未 commit 的工作不丟掉：git reset --hard、git clean（-n／--dry-run 以外）、裸 git stash 和沒有 -m 的 git stash push，dsh_guard 判為 DSH_GIT_DISCARD；git clean 要先問，沒有同意紀錄就 exit 2，其餘 --mode block 時擋下（exit 2）",
       "form": "block",
       "enforced_by": [
         "adapters/deepseek/dsh_guard.py:git_rule",
@@ -21,7 +21,7 @@
       "id": "DSH_GIT_DELETE_REF",
       "layer": "dsh",
       "source": "docs/08_safety_rules.md#git",
-      "sentence": "沒有 PO 核准不刪 worktree、分支、tag：git worktree remove／prune、git branch -d／-D／--delete、git tag -d／--delete，dsh_guard 判為 DSH_GIT_DELETE_REF；--mode block 時擋下（exit 2）",
+      "sentence": "沒有 PO 核准不刪 worktree、分支、tag：git worktree remove／prune、git branch -d／-D／--delete、git tag -d／--delete，dsh_guard 判為 DSH_GIT_DELETE_REF；沒有同意紀錄就 exit 2，不分模式（6.0.0）",
       "form": "block",
       "enforced_by": [
         "adapters/deepseek/dsh_guard.py:git_rule",
@@ -45,6 +45,36 @@
       ],
       "added": "5.0.0",
       "ki": "KI-192"
+    },
+    {
+      "id": "DSH_WORKER_RECORD",
+      "layer": "dsh",
+      "source": "docs/08_safety_rules.md#git",
+      "sentence": "使用者的同意只在他說話的對話裡記：工作線自己的對話跑 dsh_consent.py 或 consent.py 記錄，dsh_guard 判為 DSH_WORKER_RECORD（exit 2），工具本身也拒絕",
+      "form": "block",
+      "enforced_by": [
+        "adapters/deepseek/dsh_guard.py:worker_records",
+        "adapters/deepseek/dsh_consent.py:not_his",
+        "test_ki_418_dsh_a_worker_uses_no_yes",
+        "test_c4s_dsh_block_rows_registered"
+      ],
+      "added": "6.0.0",
+      "ki": "KI-418"
+    },
+    {
+      "id": "DSH_PUSH_NOT_AGREED",
+      "layer": "dsh",
+      "source": "docs/08_safety_rules.md#git",
+      "sentence": "AI 發起的推送沒有使用者同意的紀錄就不送出：git 自己在推送前跑 dsh_push_check.py；使用者自己推的不擋",
+      "form": "block",
+      "enforced_by": [
+        "adapters/deepseek/dsh_push_check.py:hook",
+        "test_ki_372_dsh_push_check_runs_before_an_ai_push",
+        "test_ki_418_dsh_a_worker_uses_no_yes",
+        "test_c4s_dsh_block_rows_registered"
+      ],
+      "added": "6.0.0",
+      "ki": "KI-372"
     }
   ]
 }

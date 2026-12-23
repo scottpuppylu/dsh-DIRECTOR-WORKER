@@ -30,6 +30,12 @@ exactly that action and nothing beside it. What he meant is read by the Director
 and this tool asks the base tools/consent.py whether the record covers the command, with the conversation read again
 from the DSH log each time. No record, a log that cannot be read, or words of the user nobody has read yet: the rule
 stays, and the line says what is missing. The user is never asked to do anything for it.
+A yes for one time counts in the conversation he gave it in (KI-418): DSH names the conversation of the shell in
+DSH_SESSION_ID (without it: DW_SESSION_ID, set by the Director). In a worker's conversation such a yes does not count, and
+a worker does not record one (rule DSH_WORKER_RECORD); a yes "from now on" (grant --always) counts for both.
+
+What the user is asked about first (push, delete, publish or send, spend, new account, looser safety settings) and
+reading a secret file are exit 2 in every mode and for everyone without that record (base 6.0.0, KI-418).
 
 The pause (6.0.0+ds.13, KI-409) is found by itself: the flag pause_ctl.py on writes in the DIRECTOR folder of the project --cwd is
 in, also from a folder below it and from a worker's worktree (then the DIRECTOR of the main checkout), and in the folder of
@@ -37,16 +43,20 @@ in, also from a folder below it and from a worker's worktree (then the DIRECTOR 
 what is still allowed: the base list (reading, git status / log / diff / add / commit, RESUME_STATE.md and TASK_REPORT.md,
 pause_ctl.py status|procs|stop, for the Director pause_ctl.py off) and DW's own DSH checks (OWN_CHECKS).
 
-An error inside a check (6.0.0+ds.13) is never "clean" and never a stop of everything: HOOK_ERROR names it, a worker
-gets exit 2 (this one command is not run), the Director exit 1 (he decides); the next command is checked as usual.
+An error inside a check (6.0.0+ds.13) is never "clean" and never a stop of everything: HOOK_ERROR names it. Exit 2: this one
+command is not run, also for the Director; exit 1 when the base's small check knows it only reads or saves work. The next
+command is checked as usual.
 
-Exit codes: 0 clean, 1 remind (default; one warning line on stdout, the command still runs), 2 block when --mode block
-(or when the project is paused: then every write and run is refused, always). 2 also when the rules file cannot be read.
+Exit codes:
+  0  clean, or the user agreed to it (NOTE says with which words): run it
+  1  a reminder (one line on stdout): read it, then decide
+  2  do not run it: it needs the user's yes first, it touches a secret, the project is paused, a rule matched with --mode
+     block, a check broke, or the rules file cannot be read. The line says what to do instead
 
 Examples:
-  python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git push origin main"          (exit 1, one-line reminder)
+  python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git push origin main"          (exit 2 without his yes)
   python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git status"                   (exit 0)
-  python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git push" --mode block         (exit 2)
+  python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git stash"                     (exit 1; with --mode block 2)
   python -I -X utf8 adapters/deepseek/dsh_guard.py --command "cat .env" --json
 """
 import argparse
@@ -152,6 +162,12 @@ BLOCK_RULES = [
      "why_not_remind": "a name matches other sessions' and the user's processes too; they end with no warning",
      "exit": "end your own process by its id: Stop-Process -Id N, taskkill /PID N, kill N",
      "negatives": ["Stop-Process -Id 4242", "taskkill /PID 4242", "kill 4242", "Get-Process -Name node"]},
+    {"id": "DSH_WORKER_RECORD",
+     "purpose": "what the user agreed to is recorded only in a conversation he wrote in (KI-372, KI-418)",
+     "why_not_remind": "a worker's record would let a push or a delete go that he never agreed to; it cannot be taken back",
+     "exit": "report the message and the command to the conversation that sent you this work; the Director records it there",
+     "negatives": ["python dsh_consent.py messages", "python dsh_consent.py status", "echo 'dsh_consent.py grant'",
+                   "git log --grep 'dsh_consent.py grant'"]},
 ]
 
 
@@ -160,6 +176,8 @@ def false_block_probe(rule_id, negative):
     for a line that starts with a PowerShell verb); rules_purpose_check.py needs every negative to pass."""
     text = negative if isinstance(negative, str) else " ".join(map(str, negative))
     shell = "powershell" if text.split(" ", 1)[0].lower() in ("stop-process", "get-process") else "bash"
+    if rule_id == "DSH_WORKER_RECORD":
+        return bool(records(text, shell))
     return any(hit[1] == rule_id for hit in builtin_hits(simple_commands(text, shell)))
 
 
@@ -381,12 +399,17 @@ def first_ask(call, data, profile, notes, path):
     return stop and (stop[0], stop[1], own_name(stop[2]))
 
 
+def records(line, shell):
+    """Does this line record what the user meant: the base consent_run, with the DSH name of the tool."""
+    return "consent" in line and hook_guard().consent_run(line.replace("dsh_consent.py", "consent.py"), shell)
+
+
 def worker_records(call):
     """Why this command may not record what the user meant (the base consent_writer: not from a conversation he wrote nothing in), or None."""
     hook = hook_guard()
     line = (call["tool_input"].get("command") or "").replace("dsh_consent.py", "consent.py")
     call = dict(call, tool_input={"command": line})
-    if "consent" not in line or not hook.consent_run(line, "powershell" if call["tool_name"] == "PowerShell" else "bash"):
+    if not records(line, "powershell" if call["tool_name"] == "PowerShell" else "bash"):
         return None
     path, why = conversation(call["cwd"])
     if path is None:
@@ -515,7 +538,7 @@ def check(argv, seen):
         for call in calls:
             left = dict(call, tool_input={"command": line}) if call["tool_name"] != "Write" else call
             why = worker_records(call) if call["tool_name"] != "Write" else None
-            stop = stop or ("CONSENT_BY_WORKER", "worker_record", why) if why else stop or first_ask(left, data, a.profile, notes, path)
+            stop = stop or ("DSH_WORKER_RECORD", "worker_record", why) if why else stop or first_ask(left, data, a.profile, notes, path)
         if stop and stop[0] == "builtin":  # the id of the rule here that says the same
             stop = (next((hit[1] for hit in hits if hit[1].startswith("DSH_GIT")), "DSH_GIT_DISCARD"), *stop[1:])
         if a.config or a.write_path or director_env_set():  # 4.0.0+ds.9 (D, G): the base runtime checks
