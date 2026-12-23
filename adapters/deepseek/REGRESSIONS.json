@@ -261,6 +261,22 @@
       "expect": "a 60 MB DSH log, its copy, an --events file and a cache file are read a piece at a time, under 40 MB of memory",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_408_dsh_words_go_to_the_model",
+      "ki": "KI-408",
+      "added": "6.0.0",
+      "expect": "the base KI-408 group passes on this tree without the variant's light default, and light is no loosening here",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_405_dsh_the_hook_reminders_come_later",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "expect": "the base reminders said before and after a tool call, the polling hint, the planted-instruction warning and the handover check come with dsh_audit.py checkin / closeout, once each, none for ordinary work",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

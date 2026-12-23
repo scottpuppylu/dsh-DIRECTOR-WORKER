@@ -486,7 +486,10 @@ def written(call):
         return True
     if not is_write(call):
         return False
-    return True if rows is None or any(write_targets(text, call.get("cwd"))) else None
+    if rows is None:
+        return True
+    bare = re.sub(r"'[^']*'|\"[^\"]*\"", "''", text)  # a cmdlet's name or a > inside quotes is text; the parser saw every command that runs
+    return True if _REDIRECT.search(bare) or any(rx.search(text) for rx in (_DOTNET, _FS_ONE, _FS_TWO)) else None
 
 
 def is_write(call, name=None):

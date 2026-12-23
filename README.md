@@ -32,15 +32,15 @@
 
 ## 所屬系列
 
-基板 `6.0.0`（`BASE_VERSION`），凍結在 `a6f34ce`（`v6.0.0`）。
+本變體＝基板 `6.0.0`（`BASE_VERSION`，提交 `3cbb969`）＋`adapters/deepseek/`。
 
-| 名稱 | repo | 版號 |
+| repo | 給哪個平台用 | 目前版號 |
 |---|---|---|
-| 基板 | https://github.com/scottpuppylu/DIRECTOR-WORK | `6.0.0` |
-| cld | https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | `5.1.0+cld.6` |
-| **dsh（本 repo）** | https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | `6.0.0+ds.13` |
-| cdx | https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | `5.1.0+cdx.19` |
-| agy | https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `5.1.0+agy.12` |
+| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `6.0.0` |
+| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `5.1.0+cld.6` |
+| **dsh（本 repo）** https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek Harness | `6.0.0+ds.13` |
+| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `5.1.0+cdx.19` |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `5.1.0+agy.12` |
 
 ## 在 DSH 上（和 BOOTSTRAP 不同的地方）
 
@@ -48,14 +48,14 @@
 |---|---|
 | 待決頁 | 沒有網頁，用第 6 步第 4 點備援（`PO_PENDING.md`＋`ask_user_question`） |
 | 第 4 步 `CLAUDE.md` | `AGENTS.md` 最上方貼 `adapters/deepseek/AGENTS_PROJECT_SECTION.md` |
-| 第 7 步 | 不壓縮；exclude 加 `--add .memsearch/` |
+| 第 7 步 | exclude 加 `--add .memsearch/` |
 | `get_usage`／`setup_check` | `dsh_usage.py`／`dsh_setup_check.py` |
-| hook | 沒接：開工 `dsh_audit.py checkin`，派工前 `dsh_dispatch.py`，推送或刪除前 `dsh_guard.py`，收工一定跑 `dsh_audit.py closeout`（`REMINDER` 照做） |
+| hook | 無：開工 `dsh_audit.py checkin`，派工前 `dsh_dispatch.py`，推送或刪除前 `dsh_guard.py`，收工一定跑 `dsh_audit.py closeout`（`REMINDER` 照做） |
 | `tools/consent.py` | `dsh_consent.py`（自己找這個對話） |
 
 ## 檔案地圖
 
-必讀合計上限 24 KB（`memory_size_check.py` 量）。
+必讀合計上限 24 KB（`docs/09`）。
 
 | 檔案 | 何時讀 |
 |---|---|
@@ -64,7 +64,7 @@
 | `docs/06_resume_lossless.md` | **每輪必讀** |
 | `docs/08_safety_rules.md` | **每輪必讀** |
 | `docs/12a_before_brief.md` | 小白模式第一輪 |
-| `PURPOSE.md`（只有 PO 能改）、`docs/12_chat_to_product.md` | 談需求、改規則前 |
+| `PURPOSE.md`（初衷和核心，總監維護）、`docs/12_chat_to_product.md` | 談需求、改規則前 |
 | `docs/02_work_orders_gates.md`、`docs/07_quality_gates.md`：修正上限、第 5a 節領域審查 | 派工、審查 |
 | `docs/04_quota_efficiency.md`、`docs/05_models_effort.md`、`docs/09_memory.md` | 設定、每週 |
 | `BOOTSTRAP.md`、`docs/13_bootstrap_details.md`、`docs/06b_on_demand_procedures.md` | 建置、恢復 |
@@ -77,15 +77,15 @@
 
 ## 沿用上游
 
-其餘基板檔逐位元組沿用。改過的（理由在 `BASE_SYNC.json`）：`README.md`、`CHANGELOG.md`、`VERSION`；`.gitignore` 多擋 `.memsearch/`、`_work/`。DSH 的回歸測試在 `adapters/deepseek/REGRESSIONS.json`。
+其餘基板檔逐位元組沿用。改過的（理由在 `BASE_SYNC.json`）：`README.md`、`CHANGELOG.md`、`VERSION`；`.gitignore` 多擋 `.memsearch/`、`_work/`。
 
 ## 拿掉（NOT_PORTED）
 
-hook（改用上表的指令）；Claude 專用工具留著不用。
+hook（改用上表的指令）；Claude 專用工具不用。
 
 ## 跨變體借用
 
-無：已併進基板（見 `docs/14`「跨變體借用」）。
+無：已併進基板（`CHANGELOG-upstream.md` 3.0.0「跨變體補齊」）。
 
 ## 安裝
 
@@ -114,4 +114,4 @@ python -I -X utf8 <R>/adapters/deepseek/install_deepseek.py install --to <專案
 
 ## 致謝（Credits）
 
-DIRECTOR-WORK 原作者；cld、cdx、agy（經基板）；其他見 `CHANGELOG.md`。授權 MIT（`LICENSE`）。
+DIRECTOR-WORK 原作者；cld、cdx、agy（上表）。授權 MIT（`LICENSE`）。

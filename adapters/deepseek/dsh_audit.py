@@ -1659,6 +1659,86 @@ def box_texts(config, session, seen_text):
         lambda sources: notices.given(state, session, [*twice, *sources]) if twice or sources else None
 
 
+WORK_CALLS = 400  # the newest calls of the work since the last look: more would be old news
+WORK_FILE = "dsh_work.json"  # up to which call each conversation was looked at
+
+
+def work_reminders(copy, home, session):
+    """6.0.0+ds.13 (KI-405, KI-426): ([line], done). What the base says before and after a tool call through a hook: DSH has none, so the calls
+    of this conversation since the last look are put before the same base functions (rule_hints, poll_hint, inject_scan), with the time each
+    was made. A reminder comes late, stops nothing, and is marked as given by done() once printed. ([], None) when nothing can be read."""
+    if not (copy and home):
+        return [], None
+    try:
+        rules, poll, scan = (load_local(name) for name in ("rule_hints", "poll_hint", "inject_scan"))
+        state = load_local("_runtime").state_home(home)
+        path = home / ".dw_state" / WORK_FILE
+        try:
+            book = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            book = {}
+        book = book if isinstance(book, dict) else {}
+        calls, spoken, start = [], [], 0
+        with open(copy, encoding="utf-8") as lines:
+            for line in lines:
+                row = json.loads(line)
+                parts = (row.get("message") or {}).get("content")
+                if (row.get("origin") or {}).get("kind") == "human":
+                    spoken.append(row["timestamp"])
+                    start = len(calls)
+                for part in parts if isinstance(parts, list) else []:
+                    if part.get("type") == "tool_use":
+                        calls.append([row["uuid"], row["timestamp"], row.get("cwd"), part, ""])
+                    elif part.get("type") == "tool_result" and calls:
+                        found = next((call for call in reversed(calls[-50:]) if call[3].get("id") == part.get("tool_use_id")), None)
+                        if found:
+                            found[4] = part.get("content") or ""
+        seen = next((n + 1 for n in range(len(calls) - 1, -1, -1) if calls[n][0] == book.get(session)), None)
+        todo = calls[start if seen is None else seen:][-WORK_CALLS:]
+        given, texts, looks = [], [], {}
+        times = [datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() for at in spoken if at]
+        for number, (_, at, cwd, part, output) in enumerate(todo, 1):
+            now = datetime.datetime.fromisoformat(at.replace("Z", "+00:00")) if at else None
+            name, asked = part["name"], part.get("input") if isinstance(part.get("input"), dict) else {}
+            call = {"session_id": session, "tool_name": name, "tool_input": asked, "tool_response": output, "cwd": cwd or str(home.parent)}
+            if number == len(todo) or rules.WRITE_TOOLS.match(name):  # these look at the conversation too; once is enough
+                call["transcript_path"] = copy
+            rows = []
+            rules.for_event("PreToolUse", call, home, state_dir=state, now=now, pending=rows)
+            if name in ("Bash", "PowerShell") and "dsh_dispatch.py" in str(asked.get("command")):
+                rules.for_event("PostToolUse", {**call, "tool_input": {"command": "dispatch_check.py --dup"}}, home, state_dir=state,
+                                now=now, pending=rows)  # dsh_dispatch.py runs that check itself
+            rules.for_event("PostToolUse", call, home, state_dir=state, now=now, pending=rows)
+            for row in rows:
+                if row.get("rule") and not any(row["rule"] == old["rule"] and row["key"] == old["key"] for old in given):
+                    given.append(row)
+                    texts.append(f"HINT {row['rule']} {row['text']}")
+            tool, view = (("TaskOutput", {"task_id": asked.get("job_id")}) if name == "job_output" else (name, asked))
+            if tool in poll.LOOKS and now:
+                hit = poll.judge(looks, poll.look_of(tool, view, output), now.timestamp(),
+                                 news=lambda since, files, now=now.timestamp(): any(since < spoke <= now for spoke in times))
+                if hit:
+                    texts.append("等完成通知：" + (f"10 分鐘內第 {hit[2]} 次看 {', '.join(hit[1])}" if hit[0] == "look" else "10 分鐘內第 2 次停在前面乾等")
+                                 + "。背景工作完成時 DSH 會通知；先做別的事或結束這一輪，慢的檢查放背景（tools/wait_for.py）")
+            told_ = scan.hook(json.dumps(call, ensure_ascii=False)) if output and name != "AskUserQuestion" else ""
+            if told_:
+                texts.append(json.loads(told_)["hookSpecificOutput"]["additionalContext"])
+
+        def done(shown=True):
+            """SHOWN False: some lines did not fit this time; the same calls are looked at again."""
+            if shown:
+                rules.delivered(given, state)
+            mark = (calls[-1][0] if calls else None) if shown else book.get(session) or (calls[start - 1][0] if start else None)
+            if mark:
+                book.pop(session, None)
+                book[session] = mark
+                load_local("_common").write_json_atomic(dsh.base_runtime().ready_state_dir(home / ".dw_state") / WORK_FILE,
+                                                        dict(list(book.items())[-50:]))
+        return list(dict.fromkeys(texts)), done
+    except Exception as error:  # noqa: BLE001 - said, never a reason to fail the check around it
+        return [f"NOT_CHECKED 這段工作的提醒沒有查成（{type(error).__name__}: {str(error)[:120]}）"], None
+
+
 def state_home(config, cwd):
     """The DIRECTOR folder whose .dw_state keeps this project's state (the one of CONFIG, else of the project CWD is in), or None."""
     try:
@@ -1744,6 +1824,7 @@ def closeout(args, checkin=False):
     copy = chat_copy(target, warnings)
     call.update({"transcript_path": copy} if copy else {})
     call.update({"agent_id": str(target["agent_id"] or target["session_id"])} if target["worker"] else {})
+    work, work_done = ([], None) if target["worker"] else work_reminders(copy, state_home(args.config, target["cwd"]), target["session_id"])
     argv = ["--hook", "stop", "--hook-format", "json"]
     argv += ["--config", args.config] if args.config else []
     argv += ["--now", args.now] if args.now else []
@@ -1793,7 +1874,8 @@ def closeout(args, checkin=False):
             "stop_gate": {"state": stop_state, "why": stop_why, "notes": notes},
             "lang": {"state": lang_state, "line": lang_line, "notes": lang_notes},
             "guard": {"state": guard_state, "note": guard_note, "findings": guard_rows, "lines": guard_lines},
-            "reminders": [text for _, text in reminders], "_rows": reminders, "_given": given, "_target": target,
+            "reminders": [text for _, text in reminders] + work, "_rows": reminders, "_given": given, "_target": target,
+            "_work": (work, work_done),
             "next": nexts, "warnings": warnings, "skipped": skipped}
 
 
@@ -1823,7 +1905,7 @@ def cmd_closeout(args):
         print(f"NOT_RUN {error}")
         print("CLOSEOUT: INVALID nothing checked")
         return 2
-    given, rows, target = result.pop("_given"), result.pop("_rows"), result.pop("_target")
+    given, rows, target, (_, work_done) = (result.pop(name) for name in ("_given", "_rows", "_target", "_work"))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:
@@ -1842,6 +1924,8 @@ def cmd_closeout(args):
     sys.stdout.flush()
     try:
         given([source for source, _ in rows])  # printed first, marked as given after it
+        if work_done:
+            work_done()
     except Exception as error:  # noqa: BLE001 - shown again next time, no reason to fail the closeout
         print(f"~ WARN BOX_NOT_UPDATED the reminders above will be shown again ({type(error).__name__})", file=sys.stderr)
     return {"PASS": 0, "FAIL": 1}.get(result["verdict"], 2)
@@ -1913,7 +1997,9 @@ def checkin_items(result, rows):
     if result["lang"]["state"] == "ERROR":
         items.append((1, " ".join([result["lang"]["line"], *result["lang"]["notes"]]), None))
     items += [(2, text, source) for source, text in rows]
-    items += [(3, line, None) for line in [*more, *result["stop_gate"]["notes"], *result["warnings"]] if line.strip()]
+    items += [(2, line, None) for line in result["_work"][0]]
+    items += [(3, line, None) for line in [*more, *result["stop_gate"]["notes"], *result["warnings"]]
+              if line.strip() and not line.strip().startswith("HINT H-180P")]  # checkin runs right before a dispatch: "no dispatch yet" is no news
     return sorted(items, key=lambda item: item[0])
 
 
@@ -1955,6 +2041,9 @@ def cmd_checkin(args):
     since = last_compaction(result["_target"].get("events") or [])
     said = {key: at for key, at in (book.get(session) or {}).items() if isinstance(at, (int, float)) and at >= since}
     found = checkin_items(result, rows)
+    handed = load_local("resume_inject").taken_over(home, session) if home and (home / "INDEX.md").is_file() else []
+    if handed:  # B14 (KI-394): a new conversation hears what the handover leaves open
+        found = sorted([*found, (1, "\n".join(handed), None)], key=lambda item: item[0])
     if pathlib.Path(__file__).resolve().parents[2].name == "DIRECTOR" and load_local("dsh_push_check").state(home or cwd)[0] == "MISSING":  # a new clone has none
         found.append((2, "這個專案的 git 還沒裝推送前檢查，AI 發起的推送不會先被擋下來對使用者的話：跑一次 "
                          "adapters/deepseek/dsh_push_check.py install", None))
@@ -1978,6 +2067,8 @@ def cmd_checkin(args):
     sys.stdout.flush()
     try:  # printed first, kept as told after it
         given([source for _, _, source in shown if source])
+        if result["_work"][1]:
+            result["_work"][1](not any(item[1] in result["_work"][0] for item in items[len(shown):]))
         now = int(time.time() * 1000)
         said.update({digest_of(text): now for rank, text, source in shown if source is None and not text.startswith("NOT_CHECKED")})
         if home:

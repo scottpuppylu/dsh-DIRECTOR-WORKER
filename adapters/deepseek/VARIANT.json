@@ -21,6 +21,8 @@
   "_why_hooks": "5.0.0 C4V A2 (base KI-240): this variant attaches no hook, so there is no hook file doctor could find missing: DSH has only an experimental hook bridge plug-in, set per user (README, 「hook 橋」); the checks run at the start (dsh_audit.py checkin), before a worker starts (dsh_dispatch.py) and after the fact (dsh_audit.py guard / closeout / build)",
   "hook_files": {"files": ["DIRECTOR/adapters/deepseek/NO_DSH_HOOKS.json"]},
   "_why_hook_files": "6.0.0 (base KI-405): DSH has no hook file. Without this field the base tools (dw.py health, install.py, migrate_check.py) read Claude Code's settings and would call guards running that DSH never starts. The field needs a name; this one is written by nobody, so they find no hook here, which is true. The one live check, git's pre-push, is told by dsh_push_check.py check. scratch_folders is not set: DSH gives a conversation no scratch folder of its own, so the base's own names are enough",
+  "agent_tools": [{"tool": "subagent", "prompt_field": "prompt"}],
+  "_why_agent_tools": "6.0.0 (base KI-260, KI-405): DSH starts a worker with subagent; its task text is the prompt argument. The base reminders about a task text (H-182 no language, H-344 no order) read it like Agent; dsh_audit.py puts the calls before them after the fact",
   "rule_files": [
     "AGENTS.md",
     "AGENTS.local.md",
