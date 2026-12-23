@@ -109,7 +109,7 @@ def open_jobs(audit, args, warnings):
                                    project_dir=[] if args.session else [str(args.worktree)], since=None, until=None,
                                    log_root=args.log_root, cache_root=args.cache_root)
     jobs = []
-    for header_id, _, events in audit.event_sources(query, warnings, []):
+    for header_id, _, events in audit.event_sources(query, warnings, [], keep=lambda event: str(event.get("type")).startswith("job/")):
         _, _, _, worker, _ = audit.header_info(events, header_id)
         if not worker and not args.session:
             continue

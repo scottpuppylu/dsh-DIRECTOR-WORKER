@@ -24,34 +24,37 @@ The Director's command (the same as tools/consent.py, with the conversation foun
   python -I -X utf8 adapters/deepseek/dsh_consent.py grant --message ID [--context ID ...] [--list FILE] -- git push origin main
   python -I -X utf8 adapters/deepseek/dsh_consent.py read --upto ID --verdict 仍有效|改了|取消
   python -I -X utf8 adapters/deepseek/dsh_consent.py done GRANT-ID | status
-The conversation is --session ID, else DW_SESSION_ID, else the root session of this project whose log was written last. A
-wrong guess gives nothing away: a message id that is not in that conversation is refused.
+The conversation is --session ID, else the one this shell belongs to (DSH_SESSION_ID, which DSH sets, else DW_SESSION_ID), else the root
+session of this project whose log was written last. A wrong guess gives nothing away: a message id that is not in that conversation is refused.
 The user does nothing in any of this.
 
-A delete (`grant ... -- rm a.txt b.txt`) counts when three facts hold; whether his answer was a yes is the Director's to read:
-every file or folder stands by name in the message he answered (--context: the Director's own list) or in his own words, and
-nothing more goes than that; his answer came after the list; what he said later has been read. A pattern is what it matches,
-a folder what is in it: something new in there was not on the list.
+Who may record (6.0.0+ds.13, KI-418): the conversation the user speaks in. A shell of a conversation he wrote nothing in is a worker's; there
+grant, read, ready, judged, small, tool and done are refused, also when --session names the Director's conversation and when tools/consent.py
+is run by itself. messages, show and status only look and stay.
+
+What a yes covers is the base's rule for every platform (tools/consent.py: a push, a branch, a worktree, a publish command, a delete with every
+name written out); there is no rule of its own here.
 """
-import fnmatch
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
 import pathlib
 import re
-import shlex
 import sys
 import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ENV_DIR = "DW_DSH_CHAT_DIR"
-ENV_SESSION = "DW_SESSION_ID"
+ENV_SHELL, ENV_SESSION = "DSH_SESSION_ID", "DW_SESSION_ID"  # the first is set by DSH and wins
+RECORDS = {"grant", "read", "ready", "judged", "small", "tool", "done"}
 QUESTION_TOOL = "ask_user_question"
 TOOL_NAMES = {"pwsh": "PowerShell", "powershell": "PowerShell", "bash": "Bash", "sh": "Bash", "zsh": "Bash", "write": "Write",
               "edit": "Edit", "read": "Read", "grep": "Grep", "glob": "Glob", QUESTION_TOOL: "AskUserQuestion"}
 OUTPUT_KEPT = 16_000  # characters of one tool result in the copy: its start and its end
+HEADER_WITHIN = 1000  # events in which the header of a log must stand
 LOOK_AT = 40  # the newest logs whose header is read to find this project's conversation
 _KEPT = {}
 _WHY = {}  # session -> why its conversation could not be read the last time
@@ -70,8 +73,6 @@ def load_local(name):
 def kept(name):
     if name not in _KEPT:
         _KEPT[name] = load_local(name)
-        if name == "consent":  # the base knows the git actions; a delete is described here
-            _KEPT[name]._own_resolve, _KEPT[name].resolve = _KEPT[name].resolve, action_of
     return _KEPT[name]
 
 
@@ -86,101 +87,6 @@ def base():
 
 def spoken(entry):
     return base().spoken(entry)
-
-
-# ---- what a delete takes ----
-
-def delete_rule():
-    """The base's rule for a delete in a shell."""
-    return next(r for r in guard_data()["rules"] if r.get("category") == "delete"
-                and any(m["kind"] == "shell" for m in kept("hook_guard").as_list(r["match"])))
-
-
-def deletes(commands, cwd):
-    """The delete commands among these (name, words)."""
-    hook = kept("hook_guard")
-    return [(name, rest) for name, rest in commands
-            if any(hook.shell_match(m, name, rest, cwd, "") for m in hook.as_list(delete_rule()["match"]) if m["kind"] == "shell")]
-
-
-def guard_data():
-    if "guard_data" not in _KEPT:
-        path = HERE.parent.parent / "tools" / "guard_rules.json"
-        _KEPT["guard_data"] = json.loads(path.read_text(encoding="utf-8-sig"))
-    return _KEPT["guard_data"]
-
-
-def inside(path):
-    """A mark of what a path is now: for a folder the names in it, so something new in there is seen."""
-    if not os.path.isdir(path) or os.path.islink(path):
-        return "file"
-    names = sorted(os.path.relpath(os.path.join(top, name), path) for top, _, files in os.walk(path) for name in files)
-    return "folder " + hashlib.sha256("\n".join(names).encode("utf-8", "replace")).hexdigest()[:16]
-
-
-def matches(pattern):
-    """The paths a shell pattern names, hidden ones too: glob.glob(include_hidden=) needs 3.11."""
-    folder, last = os.path.split(pattern)
-    folders = matches(folder) if re.search(r"[*?\[]", folder) else [folder]
-    if not last:  # "old*/": the folders only
-        return [os.path.join(one, last) for one in folders if os.path.isdir(one)]
-    if not re.search(r"[*?\[]", last):
-        return [os.path.join(one, last) for one in folders if os.path.lexists(os.path.join(one, last))]
-    found = []
-    for one in folders:
-        try:
-            found += [os.path.join(one, name) for name in sorted(fnmatch.filter(os.listdir(one or "."), last))]
-        except OSError:
-            continue
-    return found
-
-
-def delete_action(commands, cwd, text):
-    """The delete of a line as consent.py records and compares it, None when it deletes nothing; NoConsent when the line does
-    not say what goes."""
-    hook, no = kept("hook_guard"), kept("consent").NoConsent
-    taken = deletes(commands, cwd)
-    if not taken:
-        return None
-    unseen = no("這一行看不出要刪哪些：把每個檔案或資料夾的名字直接寫出來（不要用變數、管線、find），再記錄或再查一次")
-    folder = hook.delete_folder(commands, cwd)
-    if folder is None:
-        raise unseen
-    names, called = {}, {}
-    top = hook.git_text(folder, "rev-parse", "--show-toplevel")
-    for name, rest in taken:
-        plain = [w for w in rest if w.lower() not in ("-path", "-literalpath")]  # the value after them is a name
-        found = hook.delete_targets(guard_data(), [(name, plain)], folder, "")
-        if name == "find" or not found:
-            raise unseen
-        for word, _ in found:
-            for one in [word] if "," not in word or os.path.lexists(os.path.join(folder, word)) else word.split(","):
-                if re.search(r"[$%`(){}@;&|<>]", one) or not one.strip():
-                    raise unseen
-                full = os.path.join(folder, one)
-                for item in (matches(full) if re.search(r"[*?\[]", one) else []) or [full]:
-                    names[hook.rule_path(item, None)] = item
-    for key, path in names.items():
-        path = os.path.normpath(path)
-        forms = [path.replace("\\", "/")]
-        for start in filter(None, (folder, str(cwd), top)):
-            near = os.path.relpath(path, start).replace("\\", "/") if os.path.splitdrive(path)[0].lower() == os.path.splitdrive(start)[0].lower() else ""
-            forms += [near] if near and not near.startswith("..") and near != "." else []
-        called[key] = list(dict.fromkeys(form + end for form in forms for end in ("", "/")))
-    return {"kind": "delete", "gone": True, "hard": False, "folder": str(folder), "repo": hook.common_dir(folder), "remote": None,
-            "url": None, "names": sorted(names), "called": called, "at": {key: inside(path) for key, path in names.items()},
-            "text": " ".join(text.split())}
-
-
-def action_of(words, cwd):
-    """The action of the words after `--`: a delete, else what the base makes of it (a push, a branch, a worktree)."""
-    hook = kept("hook_guard")
-    line = " ".join(shlex.quote(str(w)) for w in words)
-    try:
-        found = delete_action(list(hook.simple_commands(line, "bash")), cwd, " ".join(map(str, words)))
-    except hook.GitSilent as error:
-        raise kept("consent").NoConsent(f"git 沒有回答，所以還沒記錄：再跑一次同一行。{error}") from None
-    return found or kept("consent")._own_resolve(words, cwd)
 
 
 def chat_dir():
@@ -238,12 +144,18 @@ def card_of(asked):
 
 
 def entries_of(events, dsh):
-    """The lines of the copy, one or more for each event that carries a message, a tool call or a result."""
-    header = dsh.session_header(events)
-    depth = header.get("delegationDepth")
-    root = not (header.get("origin") == "subagent" or isinstance(depth, int) and depth > 0)
-    calls = {}
+    """The lines of the copy, one or more for each event that carries a message, a tool call or a result. The events may come one at
+    a time (KI-427); the header that says whose conversation it is stands at the start. Not there: nobody is taken for the user."""
+    events, ahead = iter(events), []
     for event in events:
+        ahead.append(event)
+        if event.get("type") == "session" or len(ahead) >= HEADER_WITHIN:
+            break
+    header = dsh.session_header(ahead)
+    depth = header.get("delegationDepth")
+    root = not (header.get("origin") == "subagent" or isinstance(depth, int) and depth > 0) and (bool(header) or len(ahead) < HEADER_WITHIN)
+    calls = {}
+    for event in itertools.chain(ahead, events):
         kind, data = event.get("type"), event.get("data") if isinstance(event.get("data"), dict) else {}
         when = {"timestamp": dsh.iso_from_ms(event.get("time"))}
         if kind == "user/message":
@@ -269,7 +181,8 @@ def entries_of(events, dsh):
             call = data.get("callId") if kind == "tool/call" else data.get("subCallId")
             name, given = str(data.get("name") or ""), arguments_of(data.get("arguments"))
             asked = name.lower() == QUESTION_TOOL
-            calls[call] = (asked, given)
+            if asked:
+                calls[call] = (asked, given)
             yield {"type": "assistant", "uuid": ident(f"{call}:call"), **when, "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": str(call), "name": TOOL_NAMES.get(name.lower(), name),
                  "input": card_of(given) if asked else given}]}}
@@ -296,66 +209,118 @@ def result_line(call, data, asked, given, root, when):
 
 
 def stamp_of(body):
-    """Which copy was masked by which secret_mask.py."""
-    return hashlib.sha256(pathlib.Path(kept("secret_mask").__file__).read_bytes() + body).hexdigest()
+    """Which copy was masked by which secret_mask.py. body: its bytes, or the open file they are read from piece by piece."""
+    found = hashlib.sha256(pathlib.Path(kept("secret_mask").__file__).read_bytes())
+    for piece in iter(lambda: body.read(1 << 20), b"") if hasattr(body, "read") else [body]:
+        found.update(piece)
+    return found.hexdigest()
 
 
-def masked_before(path):
-    """The lines of the last copy, or [] when it is not the one this secret_mask.py masked."""
+def stamp_at(path):
+    """stamp_of the copy at PATH, or None when there is none."""
     try:
-        body, stamp = path.read_bytes(), path.with_suffix(".mask").read_text(encoding="ascii").strip()
+        with open(path, "rb") as body:
+            return stamp_of(body)
+    except OSError:
+        return None
+
+
+def masked_before(path, stamp):
+    """Whether the copy at PATH (its stamp_at is STAMP) is the one this secret_mask.py masked."""
+    try:
+        return stamp is not None and path.with_suffix(".mask").read_text(encoding="ascii").strip() == stamp
     except (OSError, ValueError):
-        return []
-    return body.split(b"\n") if stamp == stamp_of(body) else []
+        return False
 
 
 def lines_of(entries, old):
-    """The lines of the copy. A line of the last copy is never believed: it only spares the masking when it is, letter for
-    letter, what the log says now (then masking changed nothing in it)."""
-    masks, audit = kept("secret_mask"), kept("audit_log")
-    for number, entry in enumerate(entries):
+    """The lines of the copy, one at a time. A line of the last copy (OLD: its lines) is never believed: it only spares the masking when it
+    is, letter for letter, what the log says now (then masking changed nothing in it)."""
+    masks, audit, old = kept("secret_mask"), kept("audit_log"), iter(old)
+    for entry in entries:
         entry = audit.encodable(entry)
-        line = json.dumps(entry, ensure_ascii=False).encode("utf-8")
-        if number >= len(old) or old[number] != line:
-            line = json.dumps(masks.mask_tree(entry), ensure_ascii=False).encode("utf-8")
-        yield line + b"\n"
+        line = json.dumps(entry, ensure_ascii=False).encode("utf-8") + b"\n"
+        if next(old, None) != line:
+            line = json.dumps(masks.mask_tree(entry), ensure_ascii=False).encode("utf-8") + b"\n"
+        yield line
 
 
-def put(path, body):
-    """Write a file of the copy in one step; nothing to do when it holds that already."""
-    for attempt in range(5):  # Windows refuses to replace a file another process is reading
-        if path.is_file() and path.read_bytes() == body:
-            return path
-        temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        try:
-            temp.write_bytes(body)
-            os.replace(temp, path)
-            return path
-        except PermissionError:
-            temp.unlink(missing_ok=True)
-            if attempt == 4:
-                raise
-            time.sleep(0.2)
-    return path
+def put(path, lines, was=None):
+    """Write a file of the copy line by line, in one step for who reads it; -> its stamp. WAS: the stamp_at of the file there now: nothing
+    is replaced when it holds the same already."""
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(temp, "wb") as out:
+            for line in lines:
+                out.write(line)
+        stamp = stamp_at(temp)
+        for attempt in range(5):  # Windows refuses to replace a file another process is reading
+            if stamp == was:
+                return stamp
+            try:
+                os.replace(temp, path)
+                return stamp
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.2)
+                was = stamp_at(path)
+        return stamp
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def export(session, events):
-    """Write the copy of one conversation; its path. OSError when it cannot be written."""
+    """Write the copy of one conversation; its path. OSError when it cannot be written. 6.0.0+ds.13 (KI-427): events may come one at a time,
+    and neither the log nor the copy is held whole."""
     if not re.fullmatch(r"[\w-]+", str(session)):
         raise ValueError(f"not a session id: {session!r}")
     folder = chat_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder.resolve() / f"{session}.jsonl"
-    body = b"".join(lines_of(entries_of(events, kept("dsh_session")), masked_before(path)))
-    put(path, body)
+    was = stamp_at(path)
+    with open(path if masked_before(path, was) else os.devnull, "rb") as old:
+        # the generator is closed with the file: a copy that is open could not be replaced on Windows
+        def lines():
+            yield from lines_of(entries_of(events, kept("dsh_session")), old)
+            old.close()
+        stamp = put(path, lines(), was)
     try:
-        put(path.with_suffix(".mask"), stamp_of(body).encode("ascii"))
+        put(path.with_suffix(".mask"), [stamp.encode("ascii")])
     except OSError:
         pass  # the next copy masks every line again
     return path
 
 
+def caller():
+    """The conversation this shell belongs to, or ""."""
+    return next((v for v in (os.environ.get(name, "").strip() for name in (ENV_SHELL, ENV_SESSION)) if v), "")
+
+
+def not_his(session=None):
+    """Why the conversation this shell belongs to may not record what the user meant, or "" (6.0.0+ds.13, KI-418). A fact of the DSH log:
+    did he write there? DSH named none: nothing is known here, and the base still asks whether he said the words that are cited."""
+    here = session or os.environ.get(ENV_SHELL, "").strip()
+    if not here:
+        return ""
+    path = copy_of(here)
+    if path is None:
+        return f"讀不到這個指令視窗自己的對話（{here}：{why_not(here)}），不知道是不是總監：再試一次，還是不行就回報總監"
+    if base().user_wrote(str(path)):
+        return ""
+    return ("使用者沒有在這個對話說過話，這是工作線：他的話由他說話的那個對話（總監）讀和記錄。"
+            "把那則訊息和要做的指令回報總監，由總監記錄並執行")
+
+
 def transcript_of(session):
+    """copy_of(session) for the base tools; None for a worker that runs tools/consent.py to record something (not_his)."""
+    if pathlib.Path(sys.argv[0] or ".").name == "consent.py" and RECORDS & set(sys.argv[1:2]) and not_his():
+        print(f"CONSENT: {not_his()}", file=sys.stderr)
+        return None
+    return copy_of(session)
+
+
+def copy_of(session):
     """The copy of the conversation DSH keeps under this id, made now from its log; None when there is no such log or it
     cannot be read (why_not() has the reason): the base then says the conversation cannot be read, never yes."""
     if not isinstance(session, str) or not re.fullmatch(r"[\w-]+", session):
@@ -367,8 +332,7 @@ def transcript_of(session):
         if not logs:
             _WHY[session] = "DSH 的紀錄裡沒有這個對話"
             return None
-        events, _ = dsh.read_events(logs[-1])
-        copy = export(session, events)
+        copy = export(session, dsh.iter_events(logs[-1], []))
         _WHY.pop(session, None)
         return copy
     except Exception as error:  # noqa: BLE001 - whatever it was, the words cannot be read
@@ -417,9 +381,13 @@ def main(argv=None):
     if not own or any(word in ("-h", "--help") for word in own):
         print(__doc__)
         return 0
+    why = not_his() if own[0] in RECORDS else ""
+    if why:
+        print(f"CONSENT: REFUSED {why}")
+        return 1
     if not any(word.split("=")[0] in ("--session", "--transcript") for word in own):
         cwd = own[own.index("--cwd") + 1] if "--cwd" in own[:-1] else os.getcwd()
-        session, why = (os.environ.get(ENV_SESSION, "").strip(), "") if os.environ.get(ENV_SESSION, "").strip() else this_session(cwd)
+        session, why = (caller(), "") if caller() else this_session(cwd)
         if not session:
             print(f"CONSENT: REFUSED {why}")
             return 1

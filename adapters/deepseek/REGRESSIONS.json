@@ -245,6 +245,22 @@
       "expect": "dsh_push_check.py: git stops an AI push without a record; the user's own push, an agreed push and the project's own pre-push hook go on; a broken check stops only the AI",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_418_dsh_a_worker_uses_no_yes",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "expect": "a worker's conversation neither uses nor records a yes given for one time (dsh_guard.py, dsh_push_check.py, dsh_consent.py, tools/consent.py); the Director's own push and a lasting yes go",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_427_dsh_a_long_log_is_read_piece_by_piece",
+      "ki": "KI-427",
+      "added": "6.0.0",
+      "expect": "a 60 MB DSH log, its copy, an --events file and a cache file are read a piece at a time, under 40 MB of memory",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

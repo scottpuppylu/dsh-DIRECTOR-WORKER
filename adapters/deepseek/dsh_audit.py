@@ -388,10 +388,10 @@ def matches_session(args, session_id, cwd, created_ms, agent, catalog, by_calls=
 def file_record(path):
     """Name, sha256 and size of a session log file, for the rebuild line's source (None values when unreadable)."""
     try:
-        data = pathlib.Path(path).read_bytes()
+        digest, size = dsh.file_sha256(path)
     except OSError:
         return {"log": pathlib.Path(path).name, "sha256": None, "bytes": None}
-    return {"log": pathlib.Path(path).name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+    return {"log": pathlib.Path(path).name, "sha256": digest, "bytes": size}
 
 
 def rule_change_entry(item):
@@ -481,7 +481,7 @@ def _matches_meta_project_and_time(args, cwd, created_ms, have_meta, per_call=Fa
     return True
 
 
-def selected_sessions(args, sessions, projections, catalog, warnings, skipped, by_calls=False):
+def selected_sessions(args, sessions, projections, catalog, warnings, skipped, by_calls=False, keep=None):
     """Yield (index, ref, events, header_id, agent_id, role, name_source, cwd, created_ms, parent) for each session
     that passes the filters, roots before subagents so uncached subagent/catalog events enrich child names first."""
     ordered = sorted(sessions, key=lambda item: (not item.session_id.startswith(dsh.ROOT_PREFIX), item.session_id))
@@ -531,7 +531,8 @@ def selected_sessions(args, sessions, projections, catalog, warnings, skipped, b
                     # An uncached root may hold subagent/catalog events needed to match subagents by name.
                     if worker or (proj and proj.record) or not has_subagents:
                         continue
-        events, noted = dsh.read_events(ref.path)
+        noted = []
+        events = [event for event in dsh.iter_events(ref.path, noted) if keep is None or keep(event) or event.get("type") in ABOUT_SESSION]
         warnings.extend(f"{ref.session_id}: {note}" for note in noted)
         if not events:
             skipped.append({"session_id": ref.session_id, "reason": "no events decoded"})
@@ -857,19 +858,24 @@ def in_window(ts, since=None, until=None):
     return not ((since and moment < since) or (until and moment >= until))
 
 
-def event_sources(args, warnings, skipped, by_calls=False, catalog_out=None):
+ABOUT_SESSION = ("session", "subagent/catalog")  # what says whose conversation it is and who its children are
+
+
+def event_sources(args, warnings, skipped, by_calls=False, catalog_out=None, keep=None):
     """[(session id, agent id, events)] for loops / inject: the --events files (plain JSONL, one session each), else
     the DSH session logs that pass the filters (raises DshError / NodeMissing when they cannot be read). by_calls
     (2.5.0-ds.6, loops): the dates are left to the per-call window. The --events files pass --session too (4.0.0+ds.9
     review P2-5; the date and folder filters stay for the logs). catalog_out (a dict) gets the child -> name / parent
-    catalog of the logs."""
+    catalog of the logs. keep (6.0.0+ds.13, KI-427): a question about one event; the others are not held while the log is read (those of
+    ABOUT_SESSION always are)."""
     if getattr(args, "events", None):
         only = argparse.Namespace(session=getattr(args, "session", None) or [], project_dir=[], since=None, until=None)
         selected = []
         for name in args.events:
             path = pathlib.Path(name)
             try:
-                events, noted = dsh.parse_jsonl(path.read_text(encoding="utf-8-sig"))
+                noted = []
+                events = [event for event in dsh.file_events(path, noted) if keep is None or keep(event) or event.get("type") in ABOUT_SESSION]
             except OSError as error:
                 raise dsh.DshError(f"cannot read {path}: {error}") from error
             warnings.extend(f"{path.name}: {note}" for note in noted)
@@ -884,7 +890,7 @@ def event_sources(args, warnings, skipped, by_calls=False, catalog_out=None):
     if not sessions:
         raise dsh.DshError("no DSH session logs found")
     selected = [(item[3], item[4], item[2]) for item in
-                selected_sessions(args, sessions, projections, catalog, warnings, skipped, by_calls)]
+                selected_sessions(args, sessions, projections, catalog, warnings, skipped, by_calls, keep)]
     if catalog_out is not None:
         catalog_out.update(catalog)
     return selected
@@ -2022,16 +2028,17 @@ def let_through(hook, cwds):
     return out
 
 
-def unasked_delete(hook, call, command, shell, cwd, made):
-    """Whether a line deletes something that needs the user's word: not a scratch, temp or cache folder (the base rule
+def unasked_deletes(hook, text, shell, cwd, made):
+    """Whether this piece of a line deletes something that needs the user's word: not a scratch, temp or cache folder (the base rule
     delete_check), and not only files this conversation wrote first (MADE)."""
-    words, commands = load_local("dsh_consent"), list(hook.simple_commands(hook.FD_DUP.sub(" ", command), shell))
-    if not words.deletes(commands, cwd):
+    data = hook.load_rules(str(pathlib.Path(hook.__file__).with_name("guard_rules.json")))
+    rule = next(r for r in data["rules"] if r.get("category") == "delete" and any(m["kind"] == "shell" for m in hook.as_list(r["match"])))
+    commands, home = list(hook.simple_commands(hook.FD_DUP.sub(" ", text), shell)), hook.rule_path(str(pathlib.Path.home()), None)
+    if not any(m["kind"] == "shell" and hook.shell_match(m, name, rest, cwd, home) for name, rest in commands for m in hook.as_list(rule["match"])):
         return False
-    home = hook.rule_path(str(pathlib.Path.home()), None)
-    if not hook.delete_check(words.guard_data(), [("ask", words.delete_rule()["id"], "")], commands, cwd, home):
+    if not hook.delete_check(data, [("ask", rule["id"], "")], commands, cwd, home):
         return False
-    named = [full for _, full in hook.delete_targets(words.guard_data(), commands, cwd, home)]
+    named = [full for _, full in hook.delete_targets(data, commands, cwd, home)]
     return not named or any(full is None or full not in made for full in named)
 
 
@@ -2046,24 +2053,22 @@ def agreed(hook, call, ts, records, missing, made=()):
     given = call["tool_input"].get("workdir")
     cwd = given if isinstance(given, str) and os.path.isabs(given) else call.get("cwd")
     pieces, at = hook.release_pieces(command, shell, cwd), dsh.parse_iso_local(ts) if ts else None
-    gone = unasked_delete(hook, call, command, shell, cwd, made)
-    if not gone and not any(piece[2] for piece in pieces):
+    gone = [unasked_deletes(hook, piece[1], shell, piece[5] or cwd, made) for piece in pieces]
+    if not any(gone) and not any(piece[2] for piece in pieces):
         return call
     if cwd not in records:
         records[cwd] = let_through(hook, [cwd, call.get("cwd")])
-    whole = " ".join(command.split())
-    if gone and not any(ran == whole and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S for ran, _, when in records[cwd]):
-        missing.append(whole[:160])
-    for sep, text, action, _, length in pieces:
+    for (sep, text, action, _, length, _), deletes in zip(pieces, gone):
         out += sep
+        said = " ".join(text[:length].split())
+        near = [where for ran, where, when in records[cwd] if ran == said and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S]
         if action:
-            said = " ".join(text[:length].split())
-            near = [where for ran, where, when in records[cwd]
-                    if ran == said and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S]
             if near and hook.common_dir(action["folder"]) in near:  # GitSilent (KI-383): the caller says it is unchecked
                 out += " git version " + text[length:]
                 continue
             missing.append(said)
+        elif deletes and not near:
+            missing.append(said[:160])
         out += text
     return dict(call, tool_input=dict(call["tool_input"], command=out))
 

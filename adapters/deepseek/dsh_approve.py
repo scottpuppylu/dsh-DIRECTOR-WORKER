@@ -52,7 +52,6 @@ Standard library only, Python 3.9 or later.
 """
 import argparse
 import datetime
-import hashlib
 import importlib.util
 import json
 import os
@@ -128,7 +127,7 @@ def root_sessions(audit, args, brief):
     query = argparse.Namespace(events=args.events, session=args.session, project_dir=project, since=None, until=None,
                                log_root=args.log_root, cache_root=args.cache_root)
     found = []
-    for header_id, _, events in audit.event_sources(query, warnings, skipped):
+    for header_id, _, events in audit.event_sources(query, warnings, skipped, keep=lambda event: speaker(event)[0] is not None):
         _, _, created, worker, _ = audit.header_info(events, header_id)
         if not worker:
             found.append((created if isinstance(created, (int, float)) else 0, header_id, events))
@@ -200,7 +199,7 @@ def main(argv=None):
         data = json.loads(pathlib.Path(record).read_text(encoding="utf-8"))
         data.update({"host": "dsh", "dsh_input": result["input"], "dsh_sessions": result["sessions"],
                      "dsh_messages": {"user": users, "agent": agents},
-                     "dsh_transcript_sha256": hashlib.sha256(transcript.read_bytes()).hexdigest()})
+                     "dsh_transcript_sha256": audit.dsh.file_sha256(transcript)[0]})
         write_atomic(record, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         # 5.0.0 C2W (base KI-219): the base keeps brief-history/HASHES.json of what its own tools wrote; this tool
         # rewrote the record, so its new hash goes on the list (else spec_gate check says APPROVAL_BROKEN)

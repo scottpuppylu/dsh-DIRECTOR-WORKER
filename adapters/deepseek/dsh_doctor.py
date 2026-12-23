@@ -350,17 +350,18 @@ def file_digests(path):
     return {hashlib.sha1(item.encode("utf-8")).hexdigest() for item in (text, text.lstrip("\ufeff"))}
 
 
+def about_rules(event):
+    """The source of a message in which DSH loaded instruction files, else None. 6.0.0+ds.13 (KI-427): only these are held of a log."""
+    data = event.get("data") if event.get("type") == "user/message" and isinstance(event.get("data"), dict) else {}
+    source = data.get("source") or (data.get("message") or {}).get("source")
+    return source if isinstance(source, dict) and source.get("kind") == INSTRUCTIONS_KIND else None
+
+
 def loaded_rules(events, rule_file=RULE_FILE):
     """(state, digest) of rule_file in one session's events, from DSH's agent-instructions messages: "none" (no such
     message), "absent" (the file is not in them, or the last change removed it) or "set" (digest may be None)."""
     seen, latest = False, None
-    for event in events:
-        if event.get("type") != "user/message":
-            continue
-        data = event.get("data") or {}
-        source = data.get("source") or (data.get("message") or {}).get("source")
-        if not isinstance(source, dict) or source.get("kind") != INSTRUCTIONS_KIND:
-            continue
+    for source in filter(None, map(about_rules, events)):
         seen = True
         for change in source.get("changes") or []:
             if isinstance(change, dict) and change.get("path") == rule_file:
@@ -379,8 +380,8 @@ def rules_load_sessions(args, project):
     if args.events:
         for name in args.events:
             path = pathlib.Path(name)
-            events, _ = dsh.parse_jsonl(path.read_text(encoding="utf-8-sig"))
-            header = next((e for e in events if e.get("type") == "session"), {})
+            events = [e for e in dsh.file_events(path, []) if e.get("type") == "session" or about_rules(e)]
+            header = dsh.session_header(events)
             found.append((header.get("id") or path.stem, header.get("delegationDepth", 0), events))
         return found
     root = pathlib.Path(args.sessions_root).expanduser() if args.sessions_root else dsh.default_sessions_root()
@@ -390,7 +391,7 @@ def rules_load_sessions(args, project):
     for item in sessions:
         header = headers.get(str(item.path), (None, []))[0] or {}
         if header.get("cwd") and dsh.norm_path(header["cwd"]) == wanted:
-            events, _ = dsh.read_events(item.path)
+            events = [e for e in dsh.iter_events(item.path, []) if about_rules(e)]
             found.append((header.get("id") or item.session_id, header.get("delegationDepth", 0), events))
             if len(found) >= args.last:
                 break

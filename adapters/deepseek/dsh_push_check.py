@@ -174,7 +174,7 @@ def hook(remote, lines, repo):
         check = guard()
         for command, why in pushes(repo, remote, lines):
             if not why:
-                _, done, notes = check.consented(command, "bash", str(repo))
+                _, done, notes, _ = check.consented(command, "bash", str(repo))
                 why = "" if done else "；".join(dict.fromkeys(notes)) or "沒有使用者同意的紀錄"
             if why:
                 stopped.append(f"  {command}\n    {why}")

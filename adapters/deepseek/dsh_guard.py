@@ -306,74 +306,93 @@ def calls_of(command, write_paths, shell, cwd):
                     for path in write_paths]
 
 
-def conversation(consent, reader, cwd, folders):
-    """(the copy of a conversation on record for this project, "") or (None, why there is none to ask). Each is read again
-    from its DSH log first, so what the user said a moment ago counts too."""
-    path, unread = None, {}
+def conversation(cwd, folders=()):
+    """(the copy of the conversation this shell belongs to, "") or (None, why there is none). 6.0.0+ds.13 (KI-418): never the conversation a
+    record came from: that made every worker look like the one the user spoke to. The copies of the conversations on record are made
+    again first, so what the user said a moment ago counts; a record whose conversation cannot be read now is left out."""
+    hook = hook_guard()
+    consent = hook.load_consent()
+    reader = consent.platform_reader()
+    if reader is None or not hasattr(reader, "copy_of"):
+        return None, "VARIANT.json names no consent_reader, so the conversation cannot be read"
+    session = reader.caller()
+    if not session:
+        return None, ("DSH did not say which conversation this shell belongs to (no DSH_SESSION_ID), so nobody knows whether the user spoke here: "
+                      "the Director sets DW_SESSION_ID to the number `dsh_consent.py messages` prints after 對話, and runs this again")
+    path, unread = reader.copy_of(session), {}
+    if path is None:
+        return None, f"the DSH log of this conversation ({session}: {reader.why_not(session)}) cannot be read now: run this once more"
     for book in consent.books(consent.places(cwd, *folders)):
-        fresh = reader.transcript_of(book["session"])
-        path = path or fresh
-        if not fresh:  # 6.0.0+ds.13 (KI-405): with the reader's reason, else nobody but stderr has it
-            unread[book["session"]] = getattr(reader, "why_not", lambda _: "")(book["session"])
-    if path is not None:
-        return path, ""
-    named = ", ".join(session + (f" ({why})" if why else "") for session, why in unread.items())
-    return None, (f"the DSH log of {named} cannot be read now, so the record cannot be checked: "
-                  "run this once more, and ask the user only when it stays so"
-                  if unread else "no words of the user are on record for this: find his message with "
-                  "adapters/deepseek/dsh_consent.py messages, then grant --message ID -- <this command>; when he has "
-                  "said nothing about it, ask him once and record the answer")
+        if book["session"] != session and reader.copy_of(book["session"]) is None:
+            unread[book["session"]] = reader.why_not(book["session"])
+    if unread:
+        every = consent.books
+        consent.books = lambda where: [book for book in every(where) if book["session"] not in unread]
+        hook.load_consent = lambda: consent
+    named = ", ".join(f"{one} ({why})" for one, why in unread.items())
+    return path, f"the DSH log of {named} cannot be read now, so the yes recorded there does not count" if named else ""
 
 
 def own_name(note):
-    return re.sub(r"(?<!dsh_)\bconsent\.py", "adapters/deepseek/dsh_consent.py", note)
+    """A note of the base with the DSH command in it: it finds the conversation by itself."""
+    here = str(pathlib.Path(__file__).with_name("dsh_consent.py")).replace("\\", "/")
+    note = re.sub(r"[\w.:~/\\-]*(?<!dsh_)\bconsent\.py(?=\"| )", lambda m: here if "/" in m.group(0) else "dsh_consent.py", note)
+    return re.sub(r"(?<!dsh_)\bconsent\.py", "dsh_consent.py", note)
 
 
-def consented(command, shell, cwd):
-    """6.0.0+ds.13 (KI-372): (the line with every action the user agreed to taken out, [(action, his words, when)],
-    [why the others are not]) by the base hook_guard.released, which asks consent.py. Raises nothing."""
+UNREAD = "TRANSCRIPT_UNREADABLE"  # the base's word for a call that names no conversation
+
+
+def consented(command, shell, cwd, data=None, profile="worker"):
+    """6.0.0+ds.13 (KI-372): (the line with every action the user agreed to taken out, [(action, his words, when)], [why the others are
+    not], the conversation or None) by the base hook_guard.released, which asks consent.py. DATA: the rules, so that a delete or a publish
+    command he agreed to counts too. The DSH log is read only when the line has something a yes can cover. Raises nothing."""
     hook = hook_guard()
     try:
-        pieces = hook.release_pieces(command, shell, cwd) if command else []
-        if not any(piece[2] for piece in pieces):  # nothing that can be released: only the notes about its form
-            return command, [], [piece[3] for piece in pieces if piece[3]]
-        consent = hook.load_consent()
-        reader = consent.platform_reader()
-        if reader is None or not hasattr(reader, "transcript_of"):
-            return command, [], ["VARIANT.json names no consent_reader, so the conversation cannot be read"]
-        path, why = conversation(consent, reader, cwd, [piece[2].get("folder") for piece in pieces if piece[2]])
+        call = {"cwd": cwd}
+        line, done, notes = hook.released(call, command, shell, data=data, profile=profile) if command else (command, [], [])
+        if not any(UNREAD in note for note in notes):
+            return line, done, notes, None
+        pieces = hook.release_pieces(command, shell, cwd)
+        path, why = conversation(cwd, [folder for p in pieces for folder in ((p[2] or {}).get("folder"), p[5]) if folder])
         if path is None:
-            return command, [], [why]
-        call = {"cwd": cwd, "session_id": os.environ.get("DW_SESSION_ID", ""), "transcript_path": str(path)}
-        line, done, notes = hook.released(call, command, shell)
-        return line, done, [own_name(note) for note in notes]
+            return command, [], [why], None
+        line, done, notes = hook.released(dict(call, session_id=path.stem, transcript_path=str(path)), command, shell, data=data, profile=profile)
+        return line, done, [own_name(note) for note in notes] + ([why] if why and notes else []), str(path)
     except Exception as error:  # noqa: BLE001 - no release then; the rules below judge the line as it is
-        return command, [], [f"the record of the user's words could not be checked ({type(error).__name__}: {error})"[:300]]
+        return command, [], [f"the record of the user's words could not be checked ({type(error).__name__}: {error})"[:300]], None
 
 
-def agreed_delete(commands, command, cwd):
-    """6.0.0+ds.13: ((command, his words, when), "") when everything the line deletes stands in the list the user answered,
-    else (None, what is missing). Raises nothing."""
-    try:
-        consent = hook_guard().load_consent()
-        reader = consent.platform_reader()
-        if reader is None or not hasattr(reader, "delete_action"):
-            return None, ""
-        action = reader.delete_action(commands, cwd, command)
-        if action is None:
-            return None, ""
-        said = " ".join(command.split())
-        path, why = conversation(consent, reader, cwd, [action["folder"]])
-        if path is not None:
-            call = {"cwd": cwd, "session_id": os.environ.get("DW_SESSION_ID", ""), "transcript_path": str(path)}
-            found, why = consent.check(action, call)
-            if found:
-                return (said, " ".join(found["message"]["text"].split())[:200], found["message"].get("at")), ""
-        why = why.replace("在核准後又有新的提交", "裡面的檔案和核准的時候不一樣")
-        return None, own_name(why) + "；刪檔要先把每個名字列給他看，他回答之後用 grant --context <你列名字的那則> 一起記錄"
-    except Exception as error:  # noqa: BLE001 - not known is never a yes: the rule stays
-        why = str(error) if type(error).__name__ == "NoConsent" else f"({type(error).__name__}: {error})"
-        return None, f"the record for this delete could not be checked: {why}"[:400]
+def first_ask(call, data, profile, notes, path):
+    """6.0.0+ds.13 (KI-418): what the user is asked about first and has not agreed to, the base rule of every platform (hook_guard.asks_first):
+    (rule id, what it is, the text), or None. PATH: the conversation, when it was looked for already. A file that is about to be written
+    comes without its new text, so how a settings file changes is not known and not judged here."""
+    hook = hook_guard()
+    shell = call["tool_name"] != "Write"
+    hits = hook.decide(data, profile, call, str(tool_file("guard_rules.json")))
+    if not shell:
+        named = {r.get("id"): r.get("category") for r in data["rules"]}
+        hits = [hit for hit in hits if named.get(hit[1]) != "config"]
+    ask = lambda one: hook.asks_first(one, data, profile, hits, notes)  # noqa: E731
+    stop = ask(dict(call, transcript_path=path) if path else call)
+    if stop and not path and not shell:  # his yes for this one file may be on record
+        path = conversation(call["cwd"])[0]
+        stop = ask(dict(call, transcript_path=str(path))) if path else stop
+    return stop and (stop[0], stop[1], own_name(stop[2]))
+
+
+def worker_records(call):
+    """Why this command may not record what the user meant (the base consent_writer: not from a conversation he wrote nothing in), or None."""
+    hook = hook_guard()
+    line = (call["tool_input"].get("command") or "").replace("dsh_consent.py", "consent.py")
+    call = dict(call, tool_input={"command": line})
+    if "consent" not in line or not hook.consent_run(line, "powershell" if call["tool_name"] == "PowerShell" else "bash"):
+        return None
+    path, why = conversation(call["cwd"])
+    if path is None:
+        return None if "no DSH_SESSION_ID" in why else why
+    why = hook.consent_writer(dict(call, transcript_path=str(path)), line, None, "")
+    return why and own_name(why)
 
 
 def runtime_hits(config, command, write_paths, shell, cwd, home):
@@ -399,21 +418,32 @@ def runtime_hits(config, command, write_paths, shell, cwd, home):
     return hits, problems
 
 
+def goes_unchecked(call):
+    """(whether this call may go although its check broke, the way to repair) by the base safe_hook_guard.small_check, which needs none of
+    the files that may be broken: reading, saving work and the repair itself."""
+    try:
+        safe = base_module("safe_hook_guard")
+        return bool(call) and safe.small_check(call), safe.way_out()
+    except Exception:  # noqa: BLE001 - not even that one: nothing is known, nothing runs
+        return False, ""
+
+
 def main(argv=None):
-    """6.0.0+ds.13: check() behind a net: a crash is said (HOOK_ERROR), never exit 0 and never a Python traceback."""
+    """6.0.0+ds.13: check() behind a net: a crash is said (HOOK_ERROR), never exit 0 and never a Python traceback. AR-031, KI-419: it stops
+    the Director too; what only reads or saves work goes, and the line says that nothing looked at it."""
     seen = {}
     try:
         return check(argv, seen)
     except Exception as error:  # noqa: BLE001
-        director = seen.get("profile") == "director" or director_env_set()
         what = " ".join(f"{type(error).__name__}: {error}".split())[:200]
-        code = 1 if director and seen.get("mode") != "block" else 2
+        goes, way = goes_unchecked(seen.get("call"))
+        code = 1 if goes and seen.get("mode") != "block" else 2
         text = (f"HOOK_ERROR dsh_guard could not check this command ({what}), so no rule looked at it; "
-                + ("you decide whether it runs" if director else "do not run it, report it to the Director")
-                + "; other commands are checked as usual")
+                + ("it only reads or saves work, so it may run" if code == 1 else "do not run it, the Director neither; a worker reports it")
+                + f"; other commands are checked as usual. {way}").strip()
         if seen.get("json"):
             print(json.dumps({"tool": "dsh_guard", "version": 1, "advisory": True, "hit": True, "rule": "HOOK_ERROR",
-                              "decision": "ask" if director else "deny", "reason": text, "exit_code": code},
+                              "decision": "ask" if code == 1 else "deny", "reason": text, "exit_code": code},
                              ensure_ascii=False, indent=1))
         else:
             print(f"{'REMIND' if code == 1 else 'BLOCK '} {text}")
@@ -446,6 +476,8 @@ def check(argv, seen):
     if not a.command and not a.write_path:
         ap.error("give --command, --write-path or both")
     cwd = a.cwd or os.getcwd()
+    calls = calls_of(a.command, a.write_path, a.shell, cwd)
+    seen["call"] = calls[0] if len(calls) == 1 else None
     home = hook_guard().rule_path(str(pathlib.Path.home()), None)
     rules_path = pathlib.Path(a.rules).expanduser() if a.rules else tool_file("guard_rules.json")
     flags = [pathlib.Path(a.pause_flag).expanduser()] if a.pause_flag else []
@@ -457,7 +489,7 @@ def check(argv, seen):
     pause_text = None
     if paused is not None:
         data = json.loads(rules_path.read_text(encoding="utf-8-sig")) if rules_path.is_file() else None
-        if not all(pause_allowed(call, data, profile) for call in calls_of(a.command, a.write_path, a.shell, cwd)):
+        if not all(pause_allowed(call, data, profile) for call in calls):
             pause_text = hook_guard().pause_message(base_module("pause_ctl").read_flag(paused), data)
     result = {"tool": "dsh_guard", "version": 1, "advisory": True, "mode": a.mode, "profile": a.profile,
               "shell": a.shell, "command": a.command, "write_paths": a.write_path, "cwd": cwd, "paused": paused is not None,
@@ -473,18 +505,19 @@ def check(argv, seen):
         except ValueError as error:
             print(f"NOT_RUN dsh_guard: {error}", file=sys.stderr)
             return 2
-        line, approved, notes = consented(a.command, "powershell" if a.shell == "powershell" else "bash", cwd)
+        shell = "powershell" if a.shell == "powershell" else "bash"
+        line, approved, notes, path = consented(a.command, shell, cwd, data, a.profile)
         if approved:
             result["approved"] = [{"action": what, "words": said, "said_at": at} for what, said, at in approved]
         commands = simple_commands(line or "", a.shell)  # 2>&1 joins streams, it is not a redirect
         hits = builtin_hits(commands) + rule_hits(data, commands, cwd, home, a.profile)
-        if any(kind == "delete" for _, _, kind, _ in hits):  # the list the user answered
-            found, why = agreed_delete(commands, a.command, cwd)
-            if found:
-                hits = [hit for hit in hits if hit[2] != "delete"]
-                result.setdefault("approved", []).append(dict(zip(("action", "words", "said_at"), found)))
-            elif why:
-                hits = [(d, rule, kind, f"{text} (not released: {why})" if kind == "delete" else text) for d, rule, kind, text in hits]
+        stop = None
+        for call in calls:
+            left = dict(call, tool_input={"command": line}) if call["tool_name"] != "Write" else call
+            why = worker_records(call) if call["tool_name"] != "Write" else None
+            stop = stop or ("CONSENT_BY_WORKER", "worker_record", why) if why else stop or first_ask(left, data, a.profile, notes, path)
+        if stop and stop[0] == "builtin":  # the id of the rule here that says the same
+            stop = (next((hit[1] for hit in hits if hit[1].startswith("DSH_GIT")), "DSH_GIT_DISCARD"), *stop[1:])
         if a.config or a.write_path or director_env_set():  # 4.0.0+ds.9 (D, G): the base runtime checks
             try:
                 extra, problems = runtime_hits(a.config, line, a.write_path, a.shell, cwd, home)
@@ -497,8 +530,15 @@ def check(argv, seen):
             more = f" (not released: {'; '.join(dict.fromkeys(notes))})"
             hits = [(decision, rule, category, why + more if category in ("force_push", "push") or rule == "DSH_GIT_DELETE_REF" or
                      rule == "DW6" and why.startswith("git ") else why) for decision, rule, category, why in hits]
+        secret = next((hit for hit in hits if hit[0] == "deny" and hit[2] in hook_guard().HARD_DENY), None)
         top = strictest(hits)
-        if top is None:
+        if stop or secret:  # KI-418: in every mode; a secret rule too, as in the base
+            rule_id, category, reason = stop or (secret[1], secret[2], f"{secret[3]} (a secret rule: stopped in every mode)")
+            result.update(hit=True, decision="deny", rule=rule_id, category=category, reason=reason, asks_first=bool(stop),
+                          matches=[{"decision": h[0], "rule": h[1], "category": h[2], "reason": h[3]}
+                                   for h in sorted(hits, key=lambda h: h[1])], exit_code=2)
+            exit_code = 2
+        elif top is None:
             result.update(hit=False, decision="none", rule=None, category=None, reason=None, exit_code=0)
         else:
             decision, rule_id, category, reason = top
@@ -515,8 +555,8 @@ def check(argv, seen):
     elif pause_text:
         print(f"BLOCK  dsh_guard: {pause_text} (pause flag {paused})")
     elif result["hit"]:
-        label = "BLOCK " if a.mode == "block" else "REMIND"
-        note = "" if a.mode == "block" else " (advisory: DSH has no hook, the command will run)"
+        label = "BLOCK " if exit_code == 2 else "REMIND"
+        note = " (DSH stops nothing by itself: do not run it)" if exit_code == 2 else " (advisory: DSH has no hook, the command will run)"
         print(f"{label} dsh_guard: {result['rule']} {result['category']}: {result['reason']}{note}")
     else:
         print("OK    dsh_guard: no deny/ask rule matched (advisory self-check; DSH blocks nothing by itself)")

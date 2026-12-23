@@ -41,6 +41,7 @@ decoded), SessionNotFound. Callers print the message and choose their own exit c
 """
 import datetime
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -49,12 +50,15 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import traceback
 
 VERSION = 1
 SESSION_FILE = "session.v4.jsonl.zstd"
 FRAME_MAGIC = b"\x28\xb5\x2f\xfd"
 PROJECTION_VERSION = 7
+PROJECTION_LIMIT = 64_000_000  # bytes of one cache file; a longer one is named, not read
 ROOT_PREFIX = "session-"
 ROOT_AGENT = "lead"
 
@@ -75,29 +79,55 @@ function positions(buf) {
 function frameText(buf, start, end) {
   return zlib.zstdDecompressSync(buf.subarray(start, end)).toString('utf8');
 }
+const PIECE = 4 * 1024 * 1024;
+function put(data) {
+  let at = 0;
+  while (at < data.length) {
+    try { at += fs.writeSync(1, data, at, data.length - at); }
+    catch (e) { if (e.code !== 'EAGAIN') throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }
+  }
+}
+// 6.0.0+ds.13 (KI-427): the log is read a piece at a time and each frame goes out as soon as it is decoded; a log is never held whole.
 // Split on the zstd magic but keep only splits that really decompress: a magic sequence inside compressed data is
 // not a frame boundary, so a candidate that fails is skipped and the frame is merged with the next candidate.
-function decode(buf) {
-  const pos = positions(buf);
-  const text = [], warnings = [];
-  if (!pos.length) { warnings.push('no zstd frame found'); return { text: '', warnings: warnings }; }
-  let start = pos[0], cand = 1;
-  while (start < buf.length) {
-    let done = false;
-    while (cand < pos.length) {
-      const end = pos[cand];
-      try { text.push(frameText(buf, start, end)); start = end; cand++; done = true; break; }
-      catch (e) { cand++; }
-    }
-    if (!done) {
-      try { text.push(frameText(buf, start, buf.length)); start = buf.length; }
-      catch (e) {
-        warnings.push('last frame not decoded (' + String(e && e.message || e) + '); the session may still be being written');
-        break;
+function decode(f) {
+  const fd = fs.openSync(f, 'r');
+  try {
+    let buf = Buffer.alloc(0), eof = false;
+    const more = () => {
+      if (eof) return false;
+      const next = Buffer.allocUnsafe(Math.max(PIECE, buf.length));
+      const n = fs.readSync(fd, next, 0, next.length, null);
+      if (n <= 0) { eof = true; return false; }
+      buf = Buffer.concat([buf, next.subarray(0, n)]);
+      return true;
+    };
+    let first = -1;
+    while ((first = buf.indexOf(MAGIC)) < 0 && more()) { /* until the first frame */ }
+    if (first < 0) return ['no zstd frame found'];
+    buf = buf.subarray(first);
+    let at = 4;
+    while (buf.length) {
+      const k = buf.indexOf(MAGIC, at);
+      if (k < 0) {
+        const seen = buf.length;
+        if (more()) { at = Math.max(4, seen - 3); continue; }
+        try { put(zlib.zstdDecompressSync(buf)); return []; }
+        catch (e) {
+          if (e.code === 'EPIPE') throw e;
+          return ['last frame not decoded (' + String(e && e.message || e) + '); the session may still be being written'];
+        }
       }
+      let out = null;
+      try { out = zlib.zstdDecompressSync(buf.subarray(0, k)); } catch (e) { at = k + 4; continue; }
+      put(out);
+      buf = buf.subarray(k);
+      at = 4;
     }
+    return [];
+  } finally {
+    fs.closeSync(fd);
   }
-  return { text: text.join(''), warnings: warnings };
 }
 const HEADER_PREFIX_BYTES = 8192;
 function readPrefix(f, maxBytes) {
@@ -145,32 +175,27 @@ try { files = JSON.parse(fs.readFileSync(0, 'utf8') || '[]'); } catch (e) { file
 if (mode === 'header') {
   for (const f of files) {
     const out = { path: f, ok: false, line: null, warnings: [] };
-    let head = null;
-    try { head = readPrefix(f, HEADER_PREFIX_BYTES); }
-    catch (e) { out.warnings.push('cannot read: ' + String(e && e.message || e)); }
-    if (head !== null) {
-      let got = extractHeader(head);
-      if ((!got.ok || got.incomplete) && head.length === HEADER_PREFIX_BYTES) {
-        try { got = extractHeader(fs.readFileSync(f)); }
-        catch (e) { got = { ok: false, line: null, warnings: ['cannot read: ' + String(e && e.message || e)] }; }
+    try {
+      for (let size = HEADER_PREFIX_BYTES; ; size *= 8) {
+        const head = readPrefix(f, size), got = extractHeader(head);
+        out.ok = got.ok;
+        out.line = got.line;
+        out.warnings = got.warnings;
+        if (got.ok && !got.incomplete || head.length < size) break;
       }
-      out.ok = got.ok;
-      out.line = got.line;
-      out.warnings = got.warnings;
+    } catch (e) {
+      out.ok = false;
+      out.line = null;
+      out.warnings = ['cannot read: ' + String(e && e.message || e)];
     }
     process.stdout.write(JSON.stringify(out) + '\n');
   }
 } else {
   for (const f of files) {
-    let buf = null;
-    try { buf = fs.readFileSync(f); } catch (e) {
-      process.stdout.write('');
-      process.stderr.write(JSON.stringify({ path: f, error: 'cannot read: ' + String(e && e.message || e) }) + '\n');
-      continue;
-    }
-    const got = decode(buf);
-    process.stdout.write(got.text);
-    process.stderr.write(JSON.stringify({ path: f, warnings: got.warnings }) + '\n');
+    let note = null;
+    try { note = { path: f, warnings: decode(f) }; }
+    catch (e) { note = { path: f, error: 'cannot read: ' + String(e && e.message || e) }; }
+    process.stderr.write(JSON.stringify(note) + '\n');
   }
 }
 """
@@ -390,33 +415,64 @@ class DecodeResult:
         return f"DecodeResult(text={len(self.text)} chars, warnings={len(self.warnings)})"
 
 
-def decode_session(path, timeout=300):
-    """Decoded text of one .jsonl.zstd session log (DecodeResult), sorted by file order.
+def raw_lines(path, warnings, timeout=300):
+    """6.0.0+ds.13 (KI-427): each decoded line (bytes) of one .jsonl.zstd session log, in file order, while Node decodes it: neither
+    side holds the log whole. What went wrong and is not fatal is added to the list WARNINGS when the last line was given.
 
     Raises NodeMissing when no Node exists and DecodeError when no frame can be decoded."""
     path = pathlib.Path(path)
     if not path.is_file():
         raise DecodeError(f"no such session log: {path}")
-    stdout, stderr = _run_node("all", [path], timeout=timeout)
-    warnings = []
-    for line in stderr.splitlines():
-        line = line.strip()
-        if not line:
-            continue
+    node, late, some = require_node(), [], False
+    with tempfile.TemporaryFile() as said:
+        try:
+            run = subprocess.Popen([node, "-e", _DECODER, "all"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said)
+        except OSError as error:
+            raise DecodeError(f"node failed to run ({node}): {error}") from error
+        watch = threading.Timer(timeout, lambda: (late.append(True), run.kill()))
+        watch.daemon = True
+        watch.start()
+        try:
+            try:
+                run.stdin.write(json.dumps([str(path)]).encode("utf-8"))
+                run.stdin.close()
+            except OSError:
+                pass  # it ended at once: its exit code says so below
+            for line in run.stdout:
+                some = True
+                yield line
+            run.wait()
+        finally:
+            watch.cancel()
+            if run.poll() is None:  # the one who asked had enough
+                run.kill()
+                run.wait()
+            run.stdout.close()
+        if late:
+            raise DecodeError(f"node failed to run ({node}): timed out after {timeout} seconds")
+        said.seek(0)
+        stderr = said.read(1_000_000).decode("utf-8", "replace")
+    if run.returncode != 0:
+        raise DecodeError(f"node decoder exited {run.returncode}: {_short(stderr)}")
+    noted = []
+    for line in filter(None, map(str.strip, stderr.splitlines())):
         try:
             note = json.loads(line)
         except ValueError:
-            warnings.append(_short(line))
+            noted.append(_short(line))
             continue
-        for warning in note.get("warnings") or []:
-            warnings.append(str(warning))
-        if note.get("error"):
-            warnings.append(str(note["error"]))
-    if stdout and not warnings:
-        pass
-    if not stdout and warnings:
-        raise DecodeError(f"{path}: {warnings[-1]}")
-    return DecodeResult(stdout, warnings)
+        noted += [str(warning) for warning in note.get("warnings") or []] + ([str(note["error"])] if note.get("error") else [])
+    if not some and noted:
+        raise DecodeError(f"{path}: {noted[-1]}")
+    warnings += noted
+
+
+def decode_session(path, timeout=300):
+    """Decoded text of one .jsonl.zstd session log (DecodeResult), sorted by file order: the whole text at once, so for a small log.
+    raw_lines / iter_events give it piece by piece. Raises what raw_lines raises."""
+    warnings = []
+    text = b"".join(raw_lines(path, warnings, timeout)).decode("utf-8", "replace")
+    return DecodeResult(text, warnings)
 
 
 def decode_headers(paths, timeout=300):
@@ -464,11 +520,10 @@ def decode_header(path, timeout=300):
     return decode_headers([path], timeout=timeout)[str(pathlib.Path(path))]
 
 
-def parse_jsonl(text):
-    """([event dict], [warning]) from newline-delimited JSON text; bad lines are warned about, not fatal."""
-    events, warnings = [], []
-    for number, line in enumerate(text.splitlines(), 1):
-        line = line.strip().lstrip("\ufeff")
+def events_of(lines, warnings):
+    """Each event dict of the lines of a log (text or UTF-8 bytes), one at a time; a bad line goes into WARNINGS, it is not fatal."""
+    for number, line in enumerate(lines, 1):
+        line = (line.decode("utf-8", "replace") if isinstance(line, bytes) else line).strip().lstrip("\ufeff")
         if not line:
             continue
         try:
@@ -479,15 +534,41 @@ def parse_jsonl(text):
         if not isinstance(event, dict):
             warnings.append(f"line {number}: not a JSON object; skipped")
             continue
-        events.append(event)
-    return events, warnings
+        yield event
+
+
+def parse_jsonl(text):
+    """([event dict], [warning]) from newline-delimited JSON text; bad lines are warned about, not fatal."""
+    warnings = []
+    return list(events_of(text.split("\n"), warnings)), warnings
+
+
+def file_events(path, warnings):
+    """6.0.0+ds.13 (KI-427): each event of a plain JSONL file, read line by line. OSError when it cannot be read."""
+    with open(path, "rb") as lines:
+        yield from events_of(lines, warnings)
+
+
+def iter_events(path, warnings, timeout=300):
+    """6.0.0+ds.13 (KI-427): each event of one session log, while it is decoded; raises NodeMissing/DecodeError."""
+    yield from events_of(raw_lines(path, warnings, timeout), warnings)
 
 
 def read_events(path, timeout=300):
-    """([event dict], [warning]) of one session log; raises NodeMissing/DecodeError."""
-    result = decode_session(path, timeout=timeout)
-    events, warnings = parse_jsonl(result.text)
-    return events, result.warnings + warnings
+    """([event dict], [warning]) of one session log; raises NodeMissing/DecodeError. For who needs the events more than once;
+    the text of the log is not kept beside them."""
+    warnings = []
+    return list(iter_events(path, warnings, timeout)), warnings
+
+
+def file_sha256(path):
+    """(sha256, size) of a file, read piece by piece. OSError when it cannot be read."""
+    found, size = hashlib.sha256(), 0
+    with open(path, "rb") as fh:
+        for piece in iter(lambda: fh.read(1 << 20), b""):
+            found.update(piece)
+            size += len(piece)
+    return found.hexdigest(), size
 
 
 # ---------------------------------------------------------------- session files
@@ -590,11 +671,14 @@ def read_projection(path):
     except OSError:
         modified = 0.0
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        with open(path, "rb") as fh:
+            body = fh.read(PROJECTION_LIMIT + 1)
     except OSError as error:
         return Projection(path, session_id, error=f"cannot read: {error}", modified=modified)
+    if len(body) > PROJECTION_LIMIT:  # 6.0.0+ds.13 (KI-427): said, never cut and never taken as empty
+        return Projection(path, session_id, error=f"not read: larger than {PROJECTION_LIMIT // 1_000_000} MB; the event log has the same facts", modified=modified)
     try:
-        data = json.loads(text)
+        data = json.loads(body.decode("utf-8-sig"))
     except ValueError as error:
         return Projection(path, session_id, error=f"not JSON: {error}", modified=modified)
     if not isinstance(data, dict):
@@ -615,9 +699,9 @@ def load_projections(cache_root=None, session_ids=None):
         raise DshError(f"projection cache not found: {root} (pass --cache-root, or set DSH_PROJCACHE_ROOT)")
     out = {}
     for path in sorted(root.glob("*.json")):
-        projection = read_projection(path)
-        if session_ids is not None and projection.session_id not in session_ids:
+        if session_ids is not None and path.stem not in session_ids:
             continue
+        projection = read_projection(path)
         out[projection.session_id] = projection
     return out
 
