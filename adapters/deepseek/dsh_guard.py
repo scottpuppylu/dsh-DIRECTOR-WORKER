@@ -30,6 +30,8 @@ exactly that action and nothing beside it. What he meant is read by the Director
 and this tool asks the base tools/consent.py whether the record covers the command, with the conversation read again
 from the DSH log each time. No record, a log that cannot be read, or words of the user nobody has read yet: the rule
 stays, and the line says what is missing. The user is never asked to do anything for it.
+Asking here uses up no yes: a yes for one time is used when the thing runs (6.0.0; git asks once more before a push).
+No yes lets git reset --hard or git clean throw work away: commit a WIP first, or the user runs it himself.
 A yes for one time counts in the conversation he gave it in (KI-418): DSH names the conversation of the shell in
 DSH_SESSION_ID (without it: DW_SESSION_ID, set by the Director). In a worker's conversation such a yes does not count, and
 a worker does not record one (rule DSH_WORKER_RECORD); a yes "from now on" (grant --always) counts for both.
@@ -148,7 +150,8 @@ BLOCK_RULES = [
     {"id": "DSH_GIT_DISCARD",
      "purpose": "work that is not committed is not thrown away (git reset --hard, git clean, a bare git stash)",
      "why_not_remind": "the lost changes cannot be brought back, so a reminder read after the run is too late",
-     "exit": "commit a WIP first, or git restore the named files; git stash push -u -m MARK keeps it findable",
+     "exit": "commit a WIP first, or git restore the named files; git stash push -u -m MARK keeps it findable; "
+             "the user's yes does not let reset --hard or clean go (as 5.1.0), he runs them himself",
      "negatives": ["git reset --soft HEAD~1", "git clean -n", "git stash push -u -m WIP-1", "git status",
                    "git restore docs/a.md"]},
     {"id": "DSH_GIT_DELETE_REF",
@@ -319,8 +322,8 @@ def calls_of(command, write_paths, shell, cwd):
     """The command and the files about to be written, as the calls the base hook gets."""
     session = os.environ.get("DW_SESSION_ID", "")
     calls = [{"tool_name": "PowerShell" if shell == "powershell" else "Bash", "tool_input": {"command": command}, "cwd": cwd,
-              "session_id": session}] if command else []
-    return calls + [{"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}, "cwd": cwd, "session_id": session}
+              "session_id": session, "look": True}] if command else []
+    return calls + [{"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}, "cwd": cwd, "session_id": session, "look": True}
                     for path in write_paths]
 
 
@@ -351,23 +354,17 @@ def conversation(cwd, folders=()):
     return path, f"the DSH log of {named} cannot be read now, so the yes recorded there does not count" if named else ""
 
 
-def own_name(note):
-    """A note of the base with the DSH command in it: it finds the conversation by itself."""
-    here = str(pathlib.Path(__file__).with_name("dsh_consent.py")).replace("\\", "/")
-    note = re.sub(r"[\w.:~/\\-]*(?<!dsh_)\bconsent\.py(?=\"| )", lambda m: here if "/" in m.group(0) else "dsh_consent.py", note)
-    return re.sub(r"(?<!dsh_)\bconsent\.py", "dsh_consent.py", note)
-
-
 UNREAD = "TRANSCRIPT_UNREADABLE"  # the base's word for a call that names no conversation
 
 
-def consented(command, shell, cwd, data=None, profile="worker"):
+def consented(command, shell, cwd, data=None, profile="worker", look=False):
     """6.0.0+ds.13 (KI-372): (the line with every action the user agreed to taken out, [(action, his words, when)], [why the others are
     not], the conversation or None) by the base hook_guard.released, which asks consent.py. DATA: the rules, so that a delete or a publish
-    command he agreed to counts too. The DSH log is read only when the line has something a yes can cover. Raises nothing."""
+    command he agreed to counts too. LOOK: it is only asked whether this may run, so a yes for one time is not used up (dsh_push_check.py
+    asks again when git sends). The DSH log is read only when the line has something a yes can cover. Raises nothing."""
     hook = hook_guard()
     try:
-        call = {"cwd": cwd}
+        call = {"cwd": cwd, "look": look}
         line, done, notes = hook.released(call, command, shell, data=data, profile=profile) if command else (command, [], [])
         if not any(UNREAD in note for note in notes):
             return line, done, notes, None
@@ -376,7 +373,7 @@ def consented(command, shell, cwd, data=None, profile="worker"):
         if path is None:
             return command, [], [why], None
         line, done, notes = hook.released(dict(call, session_id=path.stem, transcript_path=str(path)), command, shell, data=data, profile=profile)
-        return line, done, [own_name(note) for note in notes] + ([why] if why and notes else []), str(path)
+        return line, done, notes + ([why] if why and notes else []), str(path)
     except Exception as error:  # noqa: BLE001 - no release then; the rules below judge the line as it is
         return command, [], [f"the record of the user's words could not be checked ({type(error).__name__}: {error})"[:300]], None
 
@@ -396,26 +393,24 @@ def first_ask(call, data, profile, notes, path):
     if stop and not path and not shell:  # his yes for this one file may be on record
         path = conversation(call["cwd"])[0]
         stop = ask(dict(call, transcript_path=str(path))) if path else stop
-    return stop and (stop[0], stop[1], own_name(stop[2]))
+    return stop
 
 
 def records(line, shell):
-    """Does this line record what the user meant: the base consent_run, with the DSH name of the tool."""
-    return "consent" in line and hook_guard().consent_run(line.replace("dsh_consent.py", "consent.py"), shell)
+    """Does this line record what the user meant: the base consent_run, which knows dsh_consent.py (VARIANT.json consent_command)."""
+    return "consent" in line and hook_guard().consent_run(line, shell)
 
 
 def worker_records(call):
     """Why this command may not record what the user meant (the base consent_writer: not from a conversation he wrote nothing in), or None."""
     hook = hook_guard()
-    line = (call["tool_input"].get("command") or "").replace("dsh_consent.py", "consent.py")
-    call = dict(call, tool_input={"command": line})
+    line = call["tool_input"].get("command") or ""
     if not records(line, "powershell" if call["tool_name"] == "PowerShell" else "bash"):
         return None
     path, why = conversation(call["cwd"])
     if path is None:
         return None if "no DSH_SESSION_ID" in why else why
-    why = hook.consent_writer(dict(call, transcript_path=str(path)), line, None, "")
-    return why and own_name(why)
+    return hook.consent_writer(dict(call, transcript_path=str(path)), line, None, "")
 
 
 def runtime_hits(config, command, write_paths, shell, cwd, home):
@@ -529,7 +524,7 @@ def check(argv, seen):
             print(f"NOT_RUN dsh_guard: {error}", file=sys.stderr)
             return 2
         shell = "powershell" if a.shell == "powershell" else "bash"
-        line, approved, notes, path = consented(a.command, shell, cwd, data, a.profile)
+        line, approved, notes, path = consented(a.command, shell, cwd, data, a.profile, look=True)
         if approved:
             result["approved"] = [{"action": what, "words": said, "said_at": at} for what, said, at in approved]
         commands = simple_commands(line or "", a.shell)  # 2>&1 joins streams, it is not a redirect

@@ -135,17 +135,7 @@ def locked(base, new, source, target, lines, local):
         if backup is not None:
             os.replace(backup, target)
         return 1, lines + [f"INSTALL_DEEPSEEK: FAIL activate: {error}; the old folder is back, staging left at {staging}"]
-    if (target / "install_deepseek.py").is_file() and old_version(backup) and serial(old_version(backup)) < serial(new["version"]):
-        lines.append(f"~ BACK 要退回 {old_version(backup)} 用這一行，工具和 DSH 的部分一起換（基板印的那一行只換工具）：python -I -X utf8 "
-                     f'"{(target / "install_deepseek.py").as_posix()}" rollback --to "{target.parent.parent.as_posix()}" --execute')
     return 0, lines + [f"INSTALL_DEEPSEEK: DONE version={new['version']} files={len(new['files'])} to={target}"]
-
-
-def old_version(backup):
-    try:
-        return json.loads((backup / "INSTALL_MANIFEST.json").read_text(encoding="utf-8")).get("version") if backup else None
-    except (OSError, ValueError):
-        return None
 
 
 def serial(version):
@@ -176,7 +166,7 @@ def rollback(to, version=None, execute=False):
     if tools_now != version:
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "install.py"), "rollback", "--to", str(tools), "--version", version,
                                *(["--execute"] if execute else [])], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
-        lines += [line for line in (done.stdout + done.stderr).splitlines() if line.strip() and "NO_DSH_HOOKS" not in line]  # DSH has no hook to set up
+        lines += [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
         if done.returncode:
             return 1, lines + ["ROLLBACK_DEEPSEEK: FAIL the base tools did not go back; the adapter is not changed"]
     if now == version:

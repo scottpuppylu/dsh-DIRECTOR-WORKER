@@ -285,6 +285,22 @@
       "expect": "install_deepseek.py rollback takes tools and adapter back together, takes out the push check, keeps the project's own files and finishes a rollback that was cut off; the checks answer at each step",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_372_dsh_a_look_uses_no_yes",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "expect": "dsh_guard.py looks without using up a yes for one time, git's push check uses it once; no yes lets git reset --hard or git clean go, and none is recorded; the texts name dsh_consent.py",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_348_dsh_a_line_from_a_long_output",
+      "ki": "KI-348",
+      "added": "6.0.0",
+      "expect": "closeout does not stop a reply for a line that stands in the left-out middle of a long tool output, and stops a made-up one",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

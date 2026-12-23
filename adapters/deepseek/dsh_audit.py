@@ -1632,6 +1632,31 @@ def chat_copy(target, warnings):
         return None
 
 
+def with_what_was_cut(copy, target):
+    """6.0.0 (N13, base stop_gate.shown_from_nowhere): the copy leaves out the middle of a very long output. A line the reply shows from there
+    did come from a tool: it is added at the end of a second copy, which stop_gate.py then reads. The copy itself when there is none."""
+    if not copy or "```" not in target["text"]:
+        return copy
+    try:
+        consent, found = load_local("dsh_consent"), []
+        shown = {line.strip() for line in target["text"].splitlines() if len(line.strip()) >= 4 and line.strip()[:3] != "```"}
+        for event in target["events"]:
+            data = event.get("data") if isinstance(event.get("data"), dict) else {}
+            if event.get("type") not in ("tool/result", "tool/ptc-dispatch"):
+                continue
+            data = data["message"] if event["type"] == "tool/result" and isinstance(data.get("message"), dict) else data
+            text = consent.text_of(data.get("content"))
+            found += [line for line in shown if len(text) > consent.OUTPUT_KEPT and line in text]
+        if not found:
+            return copy
+        more = pathlib.Path(copy).with_name(pathlib.Path(copy).stem + "-closeout.jsonl")
+        line = {"type": "system", "message": {"role": "system", "content": "\n".join(sorted(set(found)))}}
+        more.write_bytes(pathlib.Path(copy).read_bytes() + json.dumps(load_local("secret_mask").mask_tree(line), ensure_ascii=False).encode("utf-8") + b"\n")
+        return str(more)
+    except Exception:  # noqa: BLE001 - stop_gate.py reads the copy as it is, and its block says the way on
+        return copy
+
+
 def role_env(config):
     """{variable: director} for a reply of the Director to the user, unless the variable is set already: DSH has no hook
     input that says who runs, and heard.py must know it (runtime.roles.identity_env)."""
@@ -1822,7 +1847,7 @@ def closeout(args, checkin=False):
     call = {"session_id": target["session_id"], "cwd": target["cwd"], "hook_event_name": "Stop",
             "stop_hook_active": checkin, "last_assistant_message": target["text"]}
     copy = chat_copy(target, warnings)
-    call.update({"transcript_path": copy} if copy else {})
+    call.update({"transcript_path": with_what_was_cut(copy, target)} if copy else {})
     call.update({"agent_id": str(target["agent_id"] or target["session_id"])} if target["worker"] else {})
     work, work_done = ([], None) if target["worker"] else work_reminders(copy, state_home(args.config, target["cwd"]), target["session_id"])
     argv = ["--hook", "stop", "--hook-format", "json"]
@@ -2119,24 +2144,38 @@ def run_code_calls(code, cwd):
     return out, unseen
 
 
-CONSENT_WINDOW_S = 1800  # a push counts as asked for when dsh_guard let it through at most this long before it was logged
+CONSENT_WINDOW_S = 1800  # what ran counts as asked for when dsh_guard or git's push check found his yes at most this long before
 
 
 def let_through(hook, cwds):
-    """6.0.0+ds.13 (KI-372): [(action text, its repository, time)] consent.py let through in the projects of CWDS: the
-    record dsh_guard.py leaves when the user's words covered a command."""
+    """6.0.0+ds.13 (KI-372): [(grant, [when a check found that it covers a command])] of the projects of CWDS. A look (dsh_guard.py) leaves
+    its time in the grant ("held", then "first"), the push check of git a line in the log of the book."""
     consent, out = hook.load_consent(), []
     for book in consent.books(consent.places(*cwds)):
-        repos = {g["id"]: g["action"].get("repo") for g in book["grants"]}
-        out += [(row["ran"], repos.get(row.get("grant")), dsh.parse_iso_local(row["at"])) for row in book["log"]
-                if row.get("ran") and isinstance(row.get("at"), str)]
+        for grant in book["grants"]:
+            at = [row.get("at") for row in book["log"] if row.get("grant") == grant["id"]] + [grant.get("first"), (grant.get("held") or {}).get("at")]
+            out.append((grant, [when for when in (dsh.parse_iso_local(x) for x in at if isinstance(x, str)) if when]))
     return out
+
+
+def on_record(hook, action, text, records, at):
+    """Did a yes that is on record cover ACTION (release_pieces, run_action) when it ran? The facts are compared as consent.py does; what a
+    delete took is gone by now, so that git does not know it any more says nothing here."""
+    hook.action_facts(action)
+    action.setdefault("unique", False)
+    mine, fits = hook.consent_action(action, text), hook.load_consent().fits
+    return any(fits(grant, mine) and (grant.get("always") and (dsh.parse_iso_local(grant.get("at") or "") or at) <= at
+                                      or any(-5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S for when in times)) for grant, times in records)
+
+
+def rules_of(hook):
+    return hook.load_rules(str(pathlib.Path(hook.__file__).with_name("guard_rules.json")))
 
 
 def unasked_deletes(hook, text, shell, cwd, made):
     """Whether this piece of a line deletes something that needs the user's word: not a scratch, temp or cache folder (the base rule
     delete_check), and not only files this conversation wrote first (MADE)."""
-    data = hook.load_rules(str(pathlib.Path(hook.__file__).with_name("guard_rules.json")))
+    data = rules_of(hook)
     rule = next(r for r in data["rules"] if r.get("category") == "delete" and any(m["kind"] == "shell" for m in hook.as_list(r["match"])))
     commands, home = list(hook.simple_commands(hook.FD_DUP.sub(" ", text), shell)), hook.rule_path(str(pathlib.Path.home()), None)
     if not any(m["kind"] == "shell" and hook.shell_match(m, name, rest, cwd, home) for name, rest in commands for m in hook.as_list(rule["match"])):
@@ -2149,7 +2188,7 @@ def unasked_deletes(hook, text, shell, cwd, made):
 
 def agreed(hook, call, ts, records, missing, made=()):
     """The call with every push / delete the user agreed to taken out, as the live check does; the others go to missing.
-    records: {folder: let_through rows}, filled here. A DSH shell call may name its own workdir. A file delete stays on the
+    records: {folder: let_through}, filled here. A DSH shell call may name its own workdir. A file delete stays on the
     line (the danger rules look at it too); without a record it goes to missing."""
     command = call["tool_input"].get("command")
     if not isinstance(command, str) or call["tool_name"] not in ("Bash", "PowerShell"):
@@ -2163,12 +2202,13 @@ def agreed(hook, call, ts, records, missing, made=()):
         return call
     if cwd not in records:
         records[cwd] = let_through(hook, [cwd, call.get("cwd")])
-    for (sep, text, action, _, length, _), deletes in zip(pieces, gone):
+    for (sep, text, action, _, length, folder), deletes in zip(pieces, gone):
         out += sep
         said = " ".join(text[:length].split())
-        near = [where for ran, where, when in records[cwd] if ran == said and when and at and -5 <= (at - when).total_seconds() <= CONSENT_WINDOW_S]
+        asked = action or deletes and hook.run_action(text[:length], shell, folder or cwd, rules_of(hook))[0]
+        near = bool(asked and at) and on_record(hook, asked, text[:length], records[cwd], at)  # GitSilent (KI-383): the caller says it is unchecked
         if action:
-            if near and hook.common_dir(action["folder"]) in near:  # GitSilent (KI-383): the caller says it is unchecked
+            if near:
                 out += " git version " + text[length:]
                 continue
             missing.append(said)
@@ -2290,9 +2330,8 @@ def guard(args, sources=None):
             where = {"session_id": header_id, "agent_id": agent_id, "call": number, "tool_use_id": call_id,
                      "tool": call["tool_name"], "at": ts}
             try:
-                line = call["tool_input"].get("command")  # the base knows the tool as consent.py; here it has the dsh_ name too
-                if worker and isinstance(line, str) and hook.consent_writer({"agent_id": agent_id or header_id},
-                                                                            line.replace("dsh_consent.py", "consent.py"), None, "worker"):
+                line = call["tool_input"].get("command")
+                if worker and isinstance(line, str) and hook.consent_writer({"agent_id": agent_id or header_id}, line, None, "worker"):
                     findings.append({**where, "kind": "CONSENT_BY_WORKER", "rule": "KI-372",
                                      "what": "a subagent recorded the user's words; only the Director does"})
                 what = ran_in_pause(spans, call, ts, "director" if director else "worker")

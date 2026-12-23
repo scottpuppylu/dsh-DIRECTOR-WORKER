@@ -2964,10 +2964,10 @@ def test_ki_372_dsh_guard_consent(tmp):
     os.environ.update(env)
     try:
         source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
-        old = 'if near and hook.common_dir(action["folder"]) in near:'
+        old = "    hook.action_facts(action)\n"
         require(source.count(old) == 1, "git silent: the text is not in dsh_audit.py once")
         code, out = call_main(load(HERE / "dsh_audit.py", "dsh_audit_git_silent", source.replace(
-            old, f"if near and (_ for _ in ()).throw({silent}):")), *found)
+            old, f"    if 'main' in action['names']:\n        raise {silent}\n" + old)), *found)
         require(code == 1 and "GUARD_CALL_FAILED" in out and "git did not answer" in out
                 and "CONSENT_NOT_ON_RECORD `git push origin main`" not in out
                 and "CONSENT_NOT_ON_RECORD `git push origin topic`" in out, f"audit, git silent: {code} {tail(out)}")
@@ -3031,13 +3031,82 @@ def test_ki_372_dsh_guard_consent(tmp):
             "command": "python -I adapters/deepseek/dsh_consent.py messages --find grant"})], CLOSEOUT_DONE, cwd=str(project))
     data = json.loads(expect("a subagent records", "dsh_audit", 1, "guard", "--events", kid, "--json", env=env))
     require(data["counts"]["CONSENT_BY_WORKER"] == 1, f"a subagent records: {data['counts']}")
-    audit = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
-    old = 'line.replace("dsh_consent.py", "consent.py")'
-    require(audit.count(old) == 1, "mutant dsh name: the text is not in dsh_audit.py once")
-    # since base 3cbb969 the base sees the grant without it too; what the line still does: looking for a word is no record
-    code, out = call_main(load(HERE / "dsh_audit.py", "dsh_audit_dsh_name", audit.replace(old, "line")), "guard", "--events", kid, "--json")
-    require(json.loads(out)["counts"]["CONSENT_BY_WORKER"] == 2, f"mutant dsh name not caught: {code} {tail(out)}")
-    return f"released by {grant_id} only, 3 counter-examples, a broken check stops both, 3 mutants caught"
+    return f"released by {grant_id} only, 3 counter-examples, a broken check stops both, 2 mutants caught"
+
+
+def test_ki_372_dsh_a_look_uses_no_yes(tmp):
+    """6.0.0+ds.13 (base KI-372 "look"): dsh_guard.py only asks, git's push check runs when it goes: a yes for one time lasts through two looks,
+    goes out once and not twice. No yes lets git reset --hard or git clean throw work away, and none can be recorded (as 5.1.0); what loses
+    nothing passes. The texts name dsh_consent.py. Mutant: a look that counts."""
+    project, env, session, say = talk(tmp)
+    rows = [said(1, "main 推一次就好，沒存的修改也丟掉")]
+    say(rows)
+    ask = ["--shell", "bash", "--cwd", project, "--command"]
+    record = lambda code, *words, more=(): expect(f"record {' '.join(words)}", "dsh_consent", code, "grant", "--cwd", project, "--message",  # noqa: E731
+                                                  row_id(rows[-1]), *more, "--", *words, env=env, says="GRANTED" if code == 0 else "REFUSED")
+    require(call_main(load(HERE / "dsh_push_check.py", "dsh_push_check_look"), "install", "--repo", project)[0] == 0, "push check not installed")
+
+    def push():
+        git(project, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "more")
+        return lambda: subprocess.run(["git", "-C", str(project), "push", "origin", "main"], capture_output=True, encoding="utf-8", errors="replace",
+                                      timeout=300, env={**os.environ, **env})
+    send = push()
+    record(0, "git", "push", "origin", "main", more=("--times", "1"))
+    for number in (1, 2):
+        expect(f"look {number}", "dsh_guard", 0, *ask, "git push origin main", env=env, says="NOTE")
+    done = send()
+    require(done.returncode == 0, f"the one push he agreed to was stopped: {done.stderr}")
+    git(project, "push", "-q", "origin", "main:refs/heads/other")  # nothing of DSH here: the user's own
+    expect("used", "dsh_guard", 2, *ask, "git push origin main", env=env, says=["G02", "dsh_consent.py"])
+    require(push()().returncode != 0, "one yes, two pushes")
+    write(project / "a.txt", "2\n")
+    write(project / "new.txt", "x\n")
+    for words in (["git", "reset", "--hard"], ["git", "clean", "-fd"]):
+        record(1, *words)
+        expect(" ".join(words), "dsh_guard", 2, *ask, " ".join(words), env=env, says=["DSH_GIT_DISCARD", "不由 AI 做"], lacks="the user agreed")
+    for harmless in ("git reset --soft HEAD", "git clean -n", 'git commit -am "WIP before git reset --hard"'):
+        expect(f"passes: {harmless}", "dsh_guard", 0, *ask, harmless, env=env, says="OK")
+    record(0, "git", "push", "origin", "main", more=("--times", "1"))
+    source = (HERE / "dsh_guard.py").read_text(encoding="utf-8")
+    old = "consented(a.command, shell, cwd, data, a.profile, look=True)"
+    require(source.count(old) == 1, "mutant: the text is not in dsh_guard.py once")
+    kept = dict(os.environ)
+    os.environ.update(env)
+    try:
+        counts = load(HERE / "dsh_guard.py", "dsh_guard_look_counts", source.replace(old, old.replace("True", "False")).replace(', "look": True}', "}"))
+        found = [call_main(counts, *ask, "git push origin main")[0] for _ in range(2)]
+    finally:
+        os.environ.clear()
+        os.environ.update(kept)
+    require(found == [0, 2], f"mutant not caught: {found}")
+    return "two looks and one push on one yes, not two; reset --hard and clean stay; 3 counter-examples, 1 mutant caught"
+
+
+def test_ki_348_dsh_a_line_from_a_long_output(tmp):
+    """6.0.0+ds.13 (base N13, shown_from_nowhere): the copy leaves out the middle of an output over 16,000 characters. A reply that shows a line
+    from there is not stopped for an output no tool gave; a made-up line is, once. Mutant: the copy as it is."""
+    conf = closeout_folder(tmp / "co")
+    text = "".join(f"case {n:05d} ok in {n * 7 % 997} ms\n" for n in range(1500))
+    line = "case 00750 ok in 265 ms"
+    require(line in text and line not in text[:8000] + text[-8000:], "the line is not in the middle")
+
+    def closeout(name, shown, module=None):
+        path = session_events(tmp / "co", name, False, [("pwsh", {"command": "python t.py"})], f"做完了，測試全部通過，結果如下，沒有其他要做的事。\n\n```\n{shown}\n```\n")
+        rows = [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()]
+        next(row for row in rows if row["type"] == "tool/ptc-dispatch")["data"]["content"] = [{"type": "text", "text": text}]
+        write(path, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+        argv = ["closeout", "--events", path, "--config", conf]
+        return call_main(module, *argv) if module else run("dsh_audit", *argv)
+    code, out = closeout("long1", line)
+    require(code == 0 and "CLOSEOUT: PASS" in out, f"a real line was stopped: {code} {tail(out)}")
+    code, out = closeout("long2", "case 09999 ok in 1 ms")
+    require(code == 1 and "不是這個對話裡任何工具跑出來的" in out, f"a made-up line went: {code} {tail(out)}")
+    source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    old = '"transcript_path": with_what_was_cut(copy, target)'
+    require(source.count(old) == 1, "mutant: the text is not in dsh_audit.py once")
+    code, out = closeout("long3", line, load(HERE / "dsh_audit.py", "dsh_audit_cut_mutant", source.replace(old, '"transcript_path": copy')))
+    require(code == 1 and "N13" in out, f"mutant not caught: {code} {tail(out)}")
+    return "a line from the middle passes, a made-up one stops, 1 mutant caught"
 
 
 def told(number, text):
@@ -3118,7 +3187,7 @@ def test_ki_372_dsh_a_delete_stays_on_the_list_he_answered(tmp):
     os.environ.update(env)
     try:
         for label, old, new, line, wanted in (
-                ("the rules are not handed on", "shell, data=data, profile=profile)\n        return line, done, [own_name", "shell)\n        return line, done, [own_name", "rm keep.txt", 0),
+                ("the rules are not handed on", "shell, data=data, profile=profile)\n        return line, done, notes", "shell)\n        return line, done, notes", "rm keep.txt", 0),
                 ("nothing is asked first", "hook.asks_first(one, data, profile, hits, notes)", "None", "rm old-b.txt", 2),
                 ("a broken look at the record", "        pieces = hook.release_pieces(command, shell, cwd)\n", "        raise KeyError('made up')\n", "rm keep.txt", 0)):
             require(guard_text.count(old) == 1, f"mutant {label}: the text is not in dsh_guard.py once")
@@ -3279,10 +3348,12 @@ def test_ki_422_dsh_back_to_the_version_before(tmp):
     adapter = home / "adapters" / "deepseek"
 
     def put_in(rules):
+        said = ""
         for tool, to in ((rules / "tools" / "install.py", home / "tools"), (rules / "adapters" / "deepseek" / "install_deepseek.py", home)):
             code, out = run(tool, "install", "--to", to, "--execute")
             require(code == 0, f"install from {rules.name}: {tail(out)}")
-        return out
+            said += out
+        return said
 
     def at(want):
         for folder in (home / "tools", adapter):
@@ -3294,14 +3365,19 @@ def test_ki_422_dsh_back_to_the_version_before(tmp):
     back = [adapter / "install_deepseek.py", "rollback", "--to", home]
     put_in(old)
     at("5.1.0+ds.12")
-    require("~ BACK 要退回 5.1.0+ds.12" in put_in(REPO), "the install does not say how to go back")
+    write(home / "director_work.json", "{}\n")  # a project, not only the tools
+    printed = [line for line in put_in(REPO).splitlines() if "~ BACK 要退回" in line]  # by the base install.py, from rollback_command
+    require(len(printed) == 1 and "5.1.0+ds.12：" in printed[0] and "install_deepseek.py\" rollback" in printed[0], f"how to go back: {printed}")
+    printed = [word.strip('"') for word in re.findall(r'"[^"]+"|\S+', printed[0].split("-X utf8 ", 1)[1])]
+    code, out = run(home / "tools" / "dw.py", "health", "--repo", repo, cwd=repo)
+    require("DSH 沒有掛鉤檔" in out, f"the health check does not say why there is no hook: {tail(out)}")
     require(run(*back, "--version", "4.0.0+ds.9")[0] == 2, "a version with no backup")
     write(adapter / "mine.md", "mine\n")
     code, out = run(*back)
     require(code == 0 and "ROLLBACK_DEEPSEEK: DRY_RUN" in out, f"dry run: {tail(out)}")
     at(new)
-    code, out = run(*back, "--execute")
-    require(code == 0 and "ROLLBACK_DEEPSEEK: DONE version=5.1.0+ds.12" in out, f"rollback: {tail(out, 2000)}")
+    code, out = run(pathlib.Path(printed[0]), *printed[1:])  # the line as it was printed
+    require(code == 0 and "ROLLBACK_DEEPSEEK: DONE version=5.1.0+ds.12" in out and "NO_DSH_HOOKS" not in out, f"rollback: {tail(out, 2000)}")
     at("5.1.0+ds.12")
     require((adapter / "mine.md").is_file(), "the project's own file is gone")
     require("dw-dsh-push" not in git(repo, "config", "--local", "--list"), "the push check is still in git")
@@ -3340,7 +3416,7 @@ def test_ki_418_dsh_a_worker_uses_no_yes(tmp):
     expect("nobody knows who asks", "dsh_guard", 2, *ask, "git push origin main", env=nobody, says=["G02", "DW_SESSION_ID"])
     expect("the way out", "dsh_guard", 0, *ask, "git push origin main", env=dict(nobody, DW_SESSION_ID=session), says="NOTE")
     line = "python -I -X utf8 DIRECTOR/adapters/deepseek/dsh_consent.py "
-    expect("a worker is about to record", "dsh_guard", 2, *ask, line + "grant --message aaaaaaaa -- git push origin main", env=other, says=["DSH_WORKER_RECORD", "report the message", "[dsh_consent.py grant"])
+    expect("a worker is about to record", "dsh_guard", 2, *ask, line + "grant --message aaaaaaaa -- git push origin main", env=other, says=["DSH_WORKER_RECORD", "report the message", "consent.py grant"])
     expect("the Director is about to", "dsh_guard", 0, *ask, line + "grant --message aaaaaaaa -- git push origin main", env=his)
     for harmless in (line + "status", 'echo "dsh_consent.py grant"', 'git log --grep "dsh_consent.py grant"', "git status"):
         expect(f"harmless: {harmless}", "dsh_guard", 0, *ask, harmless, env=other, says="OK")
@@ -4008,7 +4084,7 @@ def main(argv=None):
                                test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered,
                                test_c4s_dsh_config_keys, test_c4s2_dsh_release_keys,
                                test_c4s2b_dsh_config_keys_from_base,
-                               test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent,
+                               test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_408_dsh_words_go_to_the_model, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check,

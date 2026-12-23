@@ -6,7 +6,7 @@
       "id": "DSH_GIT_DISCARD",
       "layer": "dsh",
       "source": "docs/08_safety_rules.md#git",
-      "sentence": "未 commit 的工作不丟掉：git reset --hard、git clean（-n／--dry-run 以外）、裸 git stash 和沒有 -m 的 git stash push，dsh_guard 判為 DSH_GIT_DISCARD；git clean 要先問，沒有同意紀錄就 exit 2，其餘 --mode block 時擋下（exit 2）",
+      "sentence": "未 commit 的工作不丟掉：git reset --hard、git clean（-n／--dry-run 以外）、裸 git stash 和沒有 -m 的 git stash push，dsh_guard 判為 DSH_GIT_DISCARD；git reset --hard、git clean 真的會丟掉東西時一律 exit 2，使用者同意過也不放行（要做由他自己執行），其餘 --mode block 時擋下（exit 2）",
       "form": "block",
       "enforced_by": [
         "adapters/deepseek/dsh_guard.py:git_rule",
