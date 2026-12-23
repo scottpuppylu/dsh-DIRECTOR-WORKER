@@ -166,7 +166,7 @@ DSH 沒有動作前的檢查，git 有：`dsh_push_check.py` 裝成 git 的 pre-
 
 ## 基板的提醒怎麼送到（6.0.0，KI-405）
 
-DSH 沒有 hook，所以基板靠 hook 說的話，改由總監自己跑的指令說：`dsh_audit.py checkin`（開工、壓縮後；`dsh_dispatch.py` 每次派工自己跑一次）和 `closeout`（收工）。它們把上次看過之後的工具呼叫交給基板同一批函式判斷，所以判斷只有一份，只是**晚一點說、不會先擋**。checkin 一次列三則，其餘下次列。兩個都沒跑的一輪看不到；下一次 checkin 會說上一輪沒跑。`dw.py health` 在 DSH 會說 hook 一個都沒接，這是事實；裡面叫你跑 `setup_project_settings.py` 的行是給 Claude Code 的，不用做。
+DSH 沒有 hook，所以基板靠 hook 說的話，改由總監自己跑的指令說：`dsh_audit.py checkin`（開工、壓縮後；`dsh_dispatch.py` 每次派工自己跑一次）和 `closeout`（收工）。它們把上次看過之後的工具呼叫交給基板同一批函式判斷，所以判斷只有一份，只是**晚一點說、不會先擋**。checkin 一次列三則，其餘下次列。兩個都沒跑的一輪看不到；下一次 checkin 會說上一輪沒跑。`dw.py health` 在 DSH 會說 hook 一個都沒接，這是事實；提到 `setup_project_settings.py` 的行只和 Claude Code 有關，總監略過。
 
 「假對話」：用真的 DSH 紀錄格式在假專案跑過，沒有在 6.0.0 的 DSH App 裡看過。
 
