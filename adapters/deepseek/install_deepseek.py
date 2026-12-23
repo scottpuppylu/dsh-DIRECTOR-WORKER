@@ -164,7 +164,7 @@ def rollback(to, version=None, execute=False):
                    "adapters/deepseek/install_deepseek.py install --execute"]
     lines = []
     if tools_now != version:
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "install.py"), "rollback", "--to", str(tools), "--version", version,
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "install.py"), "rollback", "--platform-done", "--to", str(tools), "--version", version,
                                *(["--execute"] if execute else [])], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
         lines += [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
         if done.returncode:
