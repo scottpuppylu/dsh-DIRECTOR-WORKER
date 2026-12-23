@@ -3282,6 +3282,7 @@ def test_ki_422_dsh_back_to_the_version_before(tmp):
         for tool, to in ((rules / "tools" / "install.py", home / "tools"), (rules / "adapters" / "deepseek" / "install_deepseek.py", home)):
             code, out = run(tool, "install", "--to", to, "--execute")
             require(code == 0, f"install from {rules.name}: {tail(out)}")
+        return out
 
     def at(want):
         for folder in (home / "tools", adapter):
@@ -3293,7 +3294,7 @@ def test_ki_422_dsh_back_to_the_version_before(tmp):
     back = [adapter / "install_deepseek.py", "rollback", "--to", home]
     put_in(old)
     at("5.1.0+ds.12")
-    put_in(REPO)
+    require("~ BACK 要退回 5.1.0+ds.12" in put_in(REPO), "the install does not say how to go back")
     require(run(*back, "--version", "4.0.0+ds.9")[0] == 2, "a version with no backup")
     write(adapter / "mine.md", "mine\n")
     code, out = run(*back)

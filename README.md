@@ -69,7 +69,8 @@
 | `docs/04_quota_efficiency.md`、`docs/05_models_effort.md`、`docs/09_memory.md` | 設定、每週 |
 | `BOOTSTRAP.md`、`docs/13_bootstrap_details.md`、`docs/06b_on_demand_procedures.md` | 建置、恢復 |
 | `docs/15_upgrading.md` | 升級時 |
-| `docs/14_user_guide.md` | 需要時；`docs/10_lessons_learned.md`、`templates/`、`tools/` 同；`docs/11_claude_desktop.md` DSH 不用 |
+| `docs/10_lessons_learned.md` | 教訓、規則的理由 |
+| `docs/14_user_guide.md`、`templates/`、`tools/` | 需要時；`docs/11` DSH 不用 |
 
 ## 新增（只有這個變體有）
 
