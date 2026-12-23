@@ -6,7 +6,7 @@
 
 ## 6.0.0+ds.13 — 2026-12-23
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `b0717aa`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `e7ade40`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -29,6 +29,7 @@
 - `install_deepseek.py rollback --to <專案>/DIRECTOR --execute`（KI-422）：一行把工具和 DSH 轉接層一起換回上一版，拿掉舊版沒有的推送前檢查，專案的檔案都留著；中途斷掉再跑同一行就會做完。
 - `adapters/deepseek/KEPT.json`：上一版有的東西各去了哪裡。
 - `VARIANT.json` 的 `hook_files`、`agent_tools`：健康檢查和退回時照實說這個平台沒有掛鉤檔，不再把 Claude 的設定當成 DSH 的；也認得 `subagent` 的交辦內容。
+- `VARIANT.json` 的 `compact_window`：DSH 自己壓縮對話，升級時不再問要不要改 DW 的壓縮門檻（KI-360）。
 - `VARIANT.json` 的 `consent_command`、`rollback_command`：基板的說明直接印 `dsh_consent.py`，升級完只印一行退回指令，工具和 DSH 的部分一起退（KI-418、KI-422）。
 - `dsh_audit.py checkin`（KI-405）：開工、壓縮後和每次派工時印出等著給總監的提醒，不必等到收工。一次最多三則，急的在前，其餘寫還有幾則和全文在哪個檔，下一次再列。上一輪有動手卻沒跑收工檢查，也會說。`dsh_dispatch.py` 會自己跑它，只提醒，不擋派工。
 - `dsh_dispatch.py` 派工時也跑基板 `dispatch_check.py`（KI-405）：東西已經做過、工單撞號、有類似的工作還沒做完、送審訊息先寫了結論，會在派出前說。
@@ -40,6 +41,7 @@
 
 ### 行為改變
 
+- 推送前檢查（`dsh_push_check.py`）和 `dsh_audit.py closeout --message-file -` 讀到開頭有位元組順序記號（BOM）或 UTF-16 的內容照樣讀得懂（基板 KI-018）。推送來源的名字裡有空格、或讀不懂的一行，AI 的推送都會停，不會沒查就送出。
 - `dsh_guard.py` 只是先問，不會用掉使用者只給一次的同意；git 推送前那次檢查才算用掉（KI-372）。
 - `git reset --hard`、`git clean` 會丟掉東西時，使用者同意過也不放行，和 5.1.0 一樣；先提交存檔點，真的要做由使用者自己執行。
 - `dsh_audit.py closeout`：回覆說做完了、貼的輸出卻不是這個對話裡任何工具跑出來的，FAIL 一次（基板 N13）。很長的輸出在抄本裡會省略中段，貼的是中段那幾行也認得，不會誤擋。

@@ -3295,7 +3295,7 @@ def test_ki_372_dsh_push_check_runs_before_an_ai_push(tmp):
     git(project, "config", "--unset", "core.hooksPath")
     # the question itself: broken, and mutants
     zero, sha = "0" * 40, git(project, "rev-parse", "HEAD").strip()
-    lines, kept = [f"refs/heads/other {sha} refs/heads/other {zero}"], dict(os.environ)
+    line, kept = f"refs/heads/other {sha} refs/heads/other {zero}\n", dict(os.environ)
     git(project, "branch", "other")
     cases = ((source.replace("        check = guard()\n", "        raise KeyError('made up')\n"), 1, 0),
              (source, 1, 0),
@@ -3307,13 +3307,76 @@ def test_ki_372_dsh_push_check_runs_before_an_ai_push(tmp):
             for who, wanted in (("s-1", for_ai), ("", for_user)):
                 os.environ.update(env, DSH_SESSION_ID=who)
                 with contextlib.redirect_stderr(io.StringIO()) as err:
-                    code = tried.hook("origin", lines, str(project))
+                    code = tried.hook("origin", line, str(project))
                 require(code == wanted, f"hook as {who or 'the user'}: {code}, not {wanted}: {err.getvalue()}")
                 require("made up" not in text or not who or "檢查本身壞了" in err.getvalue(), f"a broken check says nothing: {err.getvalue()}")
     finally:
         os.environ.clear()
         os.environ.update(kept)
     return f"{' + '.join(ways)}: AI stopped, user / agreed / own hook pass, force never, broken stops only the AI, 2 mutants caught"
+
+
+def test_ki_018_dsh_what_git_says_in_any_form(tmp):
+    """6.0.0+ds.13: the push check reads its input with a byte order mark and in UTF-16 too: the agreed push goes, another one
+    stops. A source name with spaces (git push origin "HEAD@{0 seconds ago}:main") was skipped, so that push went out unasked.
+    A line it cannot read stops the AI's push. A reply piped to closeout is read in the same forms. Two mutants."""
+    project, env, session, say = talk(tmp)
+    rows = [said(1, "把選單做成新的樣子"), said(2, "main 弄好就放上去")]
+    say(rows)
+    expect("record", "dsh_consent", 0, "grant", "--cwd", project, "--message", row_id(rows[-1]), "--", "git", "push", "origin", "main", env=env)
+    env = {**os.environ, **env, "DSH_SESSION_ID": session}
+    zero, sha = "0" * 40, git(project, "rev-parse", "HEAD").strip()
+    git(project, "branch", "other")
+    tool = HERE / "dsh_push_check.py"
+    forms = {"plain": "utf-8", "with a mark": "utf-8-sig", "UTF-16": "utf-16", "UTF-16 without a mark": "utf-16-le"}
+
+    def ask(raw):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "hook", "origin"], input=raw, capture_output=True, cwd=project, env=env)
+        return done.returncode, done.stderr.decode("utf-8", "replace")
+    for form, code_name in forms.items():
+        code, out = ask(f"refs/heads/other {sha} refs/heads/other {zero}\n".encode(code_name))
+        require(code == 1 and "git push origin other" in out and "檢查本身壞了" not in out, f"{form}: a push nobody agreed to: {code} {out}")
+    for name in ("made up", "HEAD@{0 seconds ago}"):
+        code, out = ask(f"{name} {sha} refs/heads/other {zero}\n".encode("utf-8"))
+        require(code == 1 and "git push origin other" in out, f"{name}: {code} {out}")
+    code, out = ask(b"hello\n")
+    require(code == 1 and "檢查本身壞了" in out, f"a line of another form: {code} {out}")
+    require(ask(b"")[0] == 0, "nothing goes out: nothing to stop")
+    audit, before = load(HERE / "dsh_audit.py", "dsh_audit_forms"), sys.stdin
+    for form, code_name in forms.items():
+        sys.stdin = io.TextIOWrapper(io.BytesIO("done 做完了".encode(code_name)), encoding="utf-8")
+        try:
+            got = audit.closeout_target(argparse.Namespace(message_file="-", session_id=None), [], [])["text"]
+        finally:
+            sys.stdin = before
+        require(got == "done 做完了", f"closeout, {form}: {got!r}")
+    sys.stdin = io.TextIOWrapper(io.BytesIO("做完了 done".encode("utf-16-le")), encoding="utf-8")  # nothing tells what this is
+    try:
+        got = audit.closeout_target(argparse.Namespace(message_file="-", session_id=None), [], [])["text"]
+    except audit.dsh.DshError as error:
+        got = str(error)
+    finally:
+        sys.stdin = before
+    require("cannot read -" in got, f"closeout checks a text it cannot read: {got!r}")
+    for form, code_name in forms.items():  # last: an agreed push may use the record up
+        rows.append(said(len(rows) + 1, "main 再放一次"))
+        say(rows)
+        expect("record", "dsh_consent", 0, "grant", "--cwd", project, "--message", row_id(rows[-1]), "--", "git", "push", "origin", "main", env=env)
+        code, out = ask(f"refs/heads/main {sha} refs/heads/main {zero}\n".encode(code_name))
+        require(code == 0, f"{form}: the agreed push was stopped: {out}")
+    source, kept = tool.read_text(encoding="utf-8"), dict(os.environ)
+    tries = ((source.replace("line.rsplit(None, 3)", "(line.split() + [''] * 4)[:4]"), "made up"), (source.replace(".hook_text(given)", ".hook_text(given)[:0]"), "refs/heads/other"))
+    try:
+        os.environ.update({k: v for k, v in env.items() if k.startswith("D")})
+        for text, name in tries:
+            require(text != source, "a mutant changed nothing")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                code = load(tool, "dsh_push_check_form", text).hook("origin", f"{name} {sha} refs/heads/other {zero}\n", str(project))
+            require(code == 0 or "git push origin other" not in err.getvalue(), f"mutant not caught: {name}")
+    finally:
+        os.environ.clear()
+        os.environ.update(kept)
+    return "4 forms: agreed goes, another stops; names with spaces and unreadable lines stop; 2 mutants caught"
 
 
 def test_ki_422_dsh_back_to_the_version_before(tmp):
@@ -4067,7 +4130,7 @@ def main(argv=None):
                                test_c4s2b_dsh_config_keys_from_base,
                                test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
-                               test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
+                               test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,

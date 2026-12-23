@@ -166,7 +166,8 @@ def install(repo):
 def pushes(repo, remote, lines):
     """[(git command, why it can never be released or "")] of what is about to go out."""
     out = []
-    for local, sha, there, old in (line.split() for line in lines if len(line.split()) == 4):
+    for line in filter(str.strip, lines):
+        local, sha, there, old = line.rsplit(None, 3)  # the first is what was typed and may hold spaces; a line of another form is not read, so it stops
         kind, name = "tag" if there.startswith("refs/tags/") else "branch", re.sub(r"^refs/(?:heads|tags)/", "", there)
         shown, why = there if kind == "tag" else name, ""
         if NONE.fullmatch(sha):
@@ -180,8 +181,8 @@ def pushes(repo, remote, lines):
     return out
 
 
-def hook(remote, lines, repo):
-    """The exit code for git: 0 lets the push go."""
+def hook(remote, given, repo):
+    """The exit code for git: 0 lets the push go. given: what stands on stdin, bytes or text; a byte order mark and UTF-16 are read too."""
     if not os.environ.get(ENV_SESSION, "").strip():
         return 0  # the user's own push
     for name in ABOUT_REPO:  # git sets them for a hook; the checks below name the folder themselves
@@ -189,6 +190,7 @@ def hook(remote, lines, repo):
     stopped = []
     try:
         check = guard()
+        lines = check.hook_guard().load_runtime().hook_text(given).splitlines()
         for command, why in pushes(repo, remote, lines):
             if not why:
                 _, done, notes, _ = check.consented(command, "bash", str(repo))
@@ -218,7 +220,7 @@ def main(argv=None):
     p.add_argument("url", nargs="?")
     a = ap.parse_args(argv)
     if a.cmd == "hook":
-        return hook(a.remote, sys.stdin.buffer.read().decode("utf-8", "replace").splitlines(), os.getcwd())
+        return hook(a.remote, sys.stdin.buffer.read(), os.getcwd())
     try:
         if a.cmd == "remove":
             take_out(a.repo)

@@ -32,7 +32,7 @@
 
 ## 所屬系列
 
-本變體＝基板 `6.0.0`（`BASE_VERSION`，提交 `b0717aa`）＋`adapters/deepseek/`。
+本變體＝基板 `6.0.0`（`BASE_VERSION`，提交 `e7ade40`）＋`adapters/deepseek/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|

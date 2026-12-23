@@ -70,6 +70,7 @@
       "enforced_by": [
         "adapters/deepseek/dsh_push_check.py:hook",
         "test_ki_372_dsh_push_check_runs_before_an_ai_push",
+        "test_ki_018_dsh_what_git_says_in_any_form",
         "test_ki_418_dsh_a_worker_uses_no_yes",
         "test_c4s_dsh_block_rows_registered"
       ],

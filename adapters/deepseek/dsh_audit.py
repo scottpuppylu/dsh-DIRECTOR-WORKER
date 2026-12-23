@@ -1516,8 +1516,10 @@ def closeout_target(args, warnings, skipped, checkin=False):
     (named in "picked"). Raises DshError when there is no reply to check."""
     if args.message_file:
         try:
-            text = (sys.stdin.read() if args.message_file == "-"
+            text = (dsh.base_runtime().hook_text() if args.message_file == "-"  # a byte order mark and UTF-16 are read too
                     else pathlib.Path(args.message_file).read_text(encoding="utf-8-sig"))
+            if "\0" in text:  # what is checked must be what was written
+                raise ValueError("not UTF-8 text")
         except (OSError, ValueError) as error:
             raise dsh.DshError(f"cannot read {args.message_file}: {error}") from error
         return {"session_id": args.session_id or "dsh-closeout", "agent_id": None, "worker": False,
