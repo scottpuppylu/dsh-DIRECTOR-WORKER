@@ -3891,8 +3891,8 @@ def test_ki_405_dsh_checkin_without_closeout(tmp):
     # the conversation was compacted after they were said: they are said again
     log = say(rows + [said(400, "繼續")])
     shutil.rmtree(home / ".dw_state", ignore_errors=True)
-    run("dsh_audit", *checkin, env=env)
-    require("REMINDER" not in run("dsh_audit", *checkin, env=env)[1], "said twice")
+    lines = [[line for line in run("dsh_audit", *checkin, env=env)[1].splitlines() if line.startswith("REMINDER ")] for _ in range(3)]
+    require(len(lines[0]) == 3 and not lines[2] and len(set(sum(lines, []))) == len(sum(lines, [])), f"said twice, or never done: {lines}")
     say(rows + [said(400, "繼續"), {"type": "compaction/end", "time": int(time.time() * 1000) + 60_000, "data": {}}])
     require("上一輪沒有跑收工檢查" in run("dsh_audit", *checkin, env=env)[1], "not said again after a compaction")
     # no conversation to read: said, and the work order still goes out
