@@ -30,7 +30,7 @@
 | `release_ds.py` | 發版：`ds_version` → `base_sync_check` → `selftest_deepseek` → 基板 `release.py` | 同上 |
 | `base_sync_check.py`、`BASE_SYNC.json` | 每個基板檔逐位元組相同，或登記成覆寫並寫理由；入口呼叫基板 `tools/base_sync_check.py` | 登記表是變體才有的 |
 | `KEPT.json` | 6.0.0：上一版有、這一版換了位置或寫法的東西各去了哪裡（`regress_all.py --kept`） | 變體自己的東西 |
-| `VARIANT.json` | `default_strength` light；6.0.0：`hook_files` 寫明沒有 hook 檔、`agent_tools` 讓基板認得 `subagent`；`rules_section` 指向 `AGENTS_PROJECT_SECTION.md`（量必讀鏈時算進去）；5.0.0 `config_keys` 宣告 dsh 自己讀的 director_work.json key（`loop_guard`，設定物件），基板 `setup_check` 不再當打錯字，也不套基板的 true/false 型別 | 基板的預設是 standard |
+| `VARIANT.json` | `default_strength` light；6.0.0：`hook_files` 寫明沒有 hook 檔和理由、`consent_command` 和 `rollback_command` 讓基板印的指令直接是 DSH 的、`agent_tools` 讓基板認得 `subagent`；`rules_section` 指向 `AGENTS_PROJECT_SECTION.md`（量必讀鏈時算進去）；5.0.0 `config_keys` 宣告 dsh 自己讀的 director_work.json key（`loop_guard`，設定物件），基板 `setup_check` 不再當打錯字，也不套基板的 true/false 型別 | 基板的預設是 standard |
 | `RULES_REGISTRY.json` | 5.0.0：dsh 自己的規則登記表。`dsh_guard.py` 的四條擋下規則（`DSH_GIT_DISCARD`、`DSH_GIT_DELETE_REF`、`DSH_KILL_BY_NAME`，6.0.0 加 `DSH_WORKER_RECORD`）和 `dsh_push_check.py` 的 `DSH_PUSH_NOT_AGREED` 登記成 block 列；目的、合法出口、反例寫在兩支程式的 `BLOCK_RULES`，基板 `rules_registry.py check` 一起讀 | 這幾條是 dsh 自己的程式判斷的 |
 | `install_deepseek.py` | 把本資料夾裝進 `<REPO>/DIRECTOR/adapters/deepseek/`，先備份、驗雜湊；6.0.0 `rollback` 一行把工具和這個資料夾一起換回上一版（KI-422） | 基板 `install.py` 只裝 `tools/` |
 | `selftest_deepseek.py` | 本資料夾的測試（每條 4.0.0 閘門和收工判斷都有，並各有改壞就要抓到的 mutation） | 同上 |
@@ -138,10 +138,10 @@ DSH 官方有 hook 橋外掛 `@deepseek-ai/dsh-hooks-claude-code`（另有 Codex
     python -I -X utf8 <D>/adapters/deepseek/dsh_consent.py grant --message <訊息編號> -- git push origin main
     python -I -X utf8 <D>/adapters/deepseek/dsh_guard.py --command "git push origin main"
 
-- 有紀錄時 `dsh_guard.py` 印 `NOTE` 和原話、exit 0；別的分支、`--force`、標籤照樣提醒。沒有紀錄時它寫明下一步是什麼。
+- 有紀錄時 `dsh_guard.py` 印 `NOTE` 和原話、exit 0；別的分支、`--force`、標籤照樣要停。`git reset --hard`、`git clean` 會丟掉東西時，同意過也不放行：先提交存檔點，真的要做由使用者自己執行。沒有紀錄時它寫明下一步是什麼。
 - 使用者之後又說了別的話：`dsh_guard.py` 列出那幾則，總監讀完用 `dsh_consent.py read --upto <編號> --verdict 仍有效|改了|取消` 記一次就繼續，不用重問。
 - 只有對話框送出的訊息和選擇題的回答算使用者的話；工單、外掛訊息、工具輸出、子代理的話都不算。只有總監記錄和使用：子代理跑 `dsh_consent.py grant` 或自己改紀錄檔，`dsh_guard.py` 叫它停（`DSH_WORKER_RECORD`）；它推送或刪除時拿總監的紀錄也不算數，要回報總監。已經記下的，`dsh_audit.py guard` 列成 `CONSENT_BY_WORKER`。
-- `dsh_audit.py guard` 事後對照：跑了但沒有紀錄的推送或刪除印 `CONSENT_NOT_ON_RECORD`。要對得上，執行前先跑一次 `dsh_guard.py`。
+- `dsh_audit.py guard` 事後對照：跑了但沒有紀錄的推送或刪除印 `CONSENT_NOT_ON_RECORD`。要對得上，執行前先跑一次 `dsh_guard.py`；先檢查不會用掉那次同意，真的推出去（git 推送前那次檢查）才算用掉。刪檔沒有第二次檢查：檢查過、之後又跑了別的指令，就算用過了。
 - 對話抄本放在系統暫存資料夾的 `dw-dsh-chat/`，密鑰先遮掉，每次從 DSH 的紀錄重做；`DW_DSH_CHAT_DIR` 可以換位置。紀錄一段一段讀，不整份放進記憶體（6.0.0，KI-427）：60 MB 的紀錄第一次抄約 8 秒、之後約 1 秒，記憶體約 4 MB；`loops`、`inject`、`build`、`guard`、`closeout` 仍要把要查的那個對話放進記憶體。
 - 刪檔案（`grant … --context <你列名字的那則> -- rm a.txt b.txt`）查三件事實：要刪的每個名字都在總監列給他看的那則或他自己的話裡，實際刪的不能多；他的回覆在清單之後；他後來說的話總監讀過。萬用字元照當時符合的檔案算，資料夾照裡面的檔案算，後來多出來的要再問。沒有紀錄時 `dsh_guard.py` 照樣提醒（G10）；沒有紀錄就刪了的，`dsh_audit.py guard` 會列出來，暫存資料夾和這個對話自己寫的檔不算。
 - 讀不到 DSH 的紀錄時不放行，其他指令照常檢查。檢查程式自己壞掉時印 `HOOK_ERROR`：worker 這個指令先不跑，總監自己決定。
@@ -159,6 +159,7 @@ DSH 沒有動作前的檢查，git 有：`dsh_push_check.py` 裝成 git 的 pre-
 
 擋不住的，照實寫：
 
+- **掛鉤時限做不到（KI-432）。** DSH 沒有能設時限的掛鉤；git 的 pre-push 也沒有時限，要等檢查跑完才送出。真的卡住時按停止再推一次；檢查自己出錯會停下 AI 的推送並說原因。
 - **刪檔和花錢事前擋不住。** 只有 `dsh_guard.py` 自我檢查、DSH 自己的核准視窗，和事後的 `dsh_audit.py guard`；花錢的外掛工具連事後也只列出「沒有規則在看」。
 - `git push --no-verify`、用 `gh` 或網頁推、使用者接手操作 AI 開的終端機。
 

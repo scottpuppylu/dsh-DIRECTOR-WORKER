@@ -28,7 +28,8 @@
 - `dsh_dispatch.py --light "<原因>"`：工單的 HEAVY_RESOURCE 有字但總監讀過其實不重時用。
 - `install_deepseek.py rollback --to <專案>/DIRECTOR --execute`（KI-422）：一行把工具和 DSH 轉接層一起換回上一版，拿掉舊版沒有的推送前檢查，專案的檔案都留著；中途斷掉再跑同一行就會做完。
 - `adapters/deepseek/KEPT.json`：上一版有的東西各去了哪裡。
-- `VARIANT.json` 的 `hook_files`、`agent_tools`：基板的檢查不再把 Claude 的設定當成 DSH 的，也認得 `subagent` 的交辦內容。
+- `VARIANT.json` 的 `hook_files`、`agent_tools`：健康檢查和退回時照實說這個平台沒有掛鉤檔，不再把 Claude 的設定當成 DSH 的；也認得 `subagent` 的交辦內容。
+- `VARIANT.json` 的 `consent_command`、`rollback_command`：基板的說明直接印 `dsh_consent.py`，升級完只印一行退回指令，工具和 DSH 的部分一起退（KI-418、KI-422）。
 - `dsh_audit.py checkin`（KI-405）：開工、壓縮後和每次派工時印出等著給總監的提醒，不必等到收工。一次最多三則，急的在前，其餘寫還有幾則和全文在哪個檔，下一次再列。上一輪有動手卻沒跑收工檢查，也會說。`dsh_dispatch.py` 會自己跑它，只提醒，不擋派工。
 - `dsh_dispatch.py` 派工時也跑基板 `dispatch_check.py`（KI-405）：東西已經做過、工單撞號、有類似的工作還沒做完、送審訊息先寫了結論，會在派出前說。
 - `dsh_audit.py guard`、`closeout` 列出專案暫停期間寫的檔和跑的指令（`RAN_WHILE_PAUSED`，KI-409），只提醒。
@@ -39,6 +40,9 @@
 
 ### 行為改變
 
+- `dsh_guard.py` 只是先問，不會用掉使用者只給一次的同意；git 推送前那次檢查才算用掉（KI-372）。
+- `git reset --hard`、`git clean` 會丟掉東西時，使用者同意過也不放行，和 5.1.0 一樣；先提交存檔點，真的要做由使用者自己執行。
+- `dsh_audit.py closeout`：回覆說做完了、貼的輸出卻不是這個對話裡任何工具跑出來的，FAIL 一次（基板 N13）。很長的輸出在抄本裡會省略中段，貼的是中段那幾行也認得，不會誤擋。
 - `dsh_guard.py`：有同意紀錄的刪檔放行，只放行清單上的；沒有紀錄照樣提醒，並寫明缺什麼。以前不管使用者說過什麼都一樣提醒。
 - `dsh_audit.py guard`：沒有紀錄就刪掉的檔案也列成 `CONSENT_NOT_ON_RECORD`，暫存資料夾和這個對話自己寫的檔不算。
 - `dsh_guard.py`：專案暫停時自己找到旗標，寫檔和執行都是 BLOCK、exit 2，在子資料夾和 worker 的 worktree 也一樣（KI-409）。以前要自己帶 `--pause-flag`，沒帶就照樣放行。讀檔、`git status`、`git add`、`git commit`、寫 `RESUME_STATE.md`、DW 自己的檢查在暫停時改成放行，以前帶了旗標就全部拒絕。
@@ -83,6 +87,7 @@
 ### 延後
 
 - 在真的 DSH App 裡，由總監走一整輪「使用者同意 → 記錄 → 推送 → 收工看到提醒」還沒有實測；這一版用真的 DSH 紀錄（唯讀）和假專案驗過。
+- 掛鉤時限（KI-432）做不到：DSH 沒有能設時限的掛鉤，git 的推送前檢查也沒有時限。
 - 這一版沒有接 DSH 的 hook，除了推送，不跑 `dsh_guard.py` 的動作還是不會被擋下，暫停時也一樣，只能事後在 `dsh_audit.py guard` 看到。
 - DSH 官方有實驗性的 hook 橋外掛，能在動手前真的擋；它要改使用者層設定、官方不承諾支援，也還沒有在真的 DSH 上跑過，所以這一版沒有接。
 

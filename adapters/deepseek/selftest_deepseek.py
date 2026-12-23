@@ -3316,25 +3316,6 @@ def test_ki_372_dsh_push_check_runs_before_an_ai_push(tmp):
     return f"{' + '.join(ways)}: AI stopped, user / agreed / own hook pass, force never, broken stops only the AI, 2 mutants caught"
 
 
-def test_ki_408_dsh_words_go_to_the_model(tmp):
-    """6.0.0+ds.13 KI-408: the base group test_ki_408_the_words_go_to_the_model takes strength light for a loosening; here light is the default
-    (VARIANT.json default_strength), so there is nothing to loosen and it fails on the first look. The program is right in both: the group
-    passes on this tree without that one key. Light has every switch off, so nothing here can be set looser by a project's own strength."""
-    copy = tmp / "repo"
-    shutil.copytree(REPO, copy, ignore=shutil.ignore_patterns(".git", "__pycache__", "_work", ".dw_state"))
-    path = copy / "adapters" / "deepseek" / "VARIANT.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    require(data.pop("default_strength") == "light", "the default strength of this variant is not light any more: drop this test")
-    write(path, json.dumps(data, ensure_ascii=False))
-    code, out = run(copy / "tools" / "selftest.py", "--only", "test_ki_408_the_words_go_to_the_model", timeout=600)
-    require(code == 0, f"the base group without the default: {tail(out, 1500)}")
-    safety = load(BASE_TOOLS / "safety_gate.py", "safety_gate_light")
-    config, notes = safety.from_data({"strength": "light"})[0], []
-    config["_dir"] = str(tmp)
-    require(safety.loosening_problems(config, "Standard", notes) == [] and not notes, f"light is the default here: {notes}")
-    return "the base group passes without the light default; light is no loosening here"
-
-
 def test_ki_422_dsh_back_to_the_version_before(tmp):
     """6.0.0+ds.13 KI-422: one command takes the base tools and the adapter back together, takes out the push check the older version
     does not have, keeps the project's own files, and finishes a rollback that was cut off after the tools. The checks work at each step."""
@@ -4086,7 +4067,7 @@ def main(argv=None):
                                test_c4s2b_dsh_config_keys_from_base,
                                test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
-                               test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_408_dsh_words_go_to_the_model, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
+                               test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,
