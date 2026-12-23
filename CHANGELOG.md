@@ -4,9 +4,9 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
-## 6.0.0+ds.13 — 2026-12-23
+## 6.0.0+ds.13 — 2026-12-24
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `69efc03`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `a2be4b1`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
@@ -77,8 +77,9 @@
 - 基板的規則檔改動見 `CHANGELOG-upstream.md` 6.0.0 段。
 - `AGENTS_PROJECT_SECTION.md`、`DSH_OPERATIONS.md`、`README.md`：開工和壓縮後先跑 `dsh_audit.py checkin`，收工前一定跑 `closeout`；hook 橋的段落改成官方文件查到的內容。
 
-### 從 5.1.0 升級
+### 從 5.x 升級
 
+- 先照基板 6.0.0 的「從 5.x 升級」做（`CHANGELOG-upstream.md` 的 6.0.0 段），再做下面這些。5.x 的舊設定、舊工單、舊指令照樣能用。
 - 要退回：`python -I -X utf8 <專案>/DIRECTOR/adapters/deepseek/install_deepseek.py rollback --to <專案>/DIRECTOR --execute`。
 - 換上檔案（`install.py` 和 `install_deepseek.py`），設定不用改。基板的「遷移」照做；DSH 沒有 hook，不用重跑 `setup_project_settings.py`。
 - 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，移除方法見 `docs/15_upgrading.md`。
