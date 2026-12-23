@@ -70,7 +70,7 @@
 | `BOOTSTRAP.md`、`docs/13_bootstrap_details.md`、`docs/06b_on_demand_procedures.md` | 建置、恢復 |
 | `docs/15_upgrading.md` | 升級時 |
 | `docs/10_lessons_learned.md` | 教訓、規則的理由 |
-| `docs/14_user_guide.md`、`templates/`、`tools/` | 需要時；`docs/11` DSH 不用 |
+| `docs/14_user_guide.md` | 需要時；`templates/`、`tools/` 同；`docs/11_claude_desktop.md` DSH 不用 |
 
 ## 新增（只有這個變體有）
 
@@ -86,7 +86,7 @@ hook（改用上表的指令）；Claude 專用工具不用。
 
 ## 跨變體借用
 
-無：已併進基板（`CHANGELOG-upstream.md` 3.0.0「跨變體補齊」）。
+無：已併進基板（`CHANGELOG.md` 3.0.0）。
 
 ## 安裝
 
