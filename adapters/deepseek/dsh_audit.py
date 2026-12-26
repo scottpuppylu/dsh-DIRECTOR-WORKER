@@ -97,15 +97,15 @@ nothing while an agent works. It takes the last reply (the newest root session o
 / - for a reply not in a log yet), builds the same stdin JSON a Claude Code Stop hook gets (session_id, cwd,
 hook_event_name Stop, stop_hook_active false, last_assistant_message; since 6.0.0+ds.13 transcript_path too, a plain copy
 of the checked session made by dsh_consent.py, and agent_id for a subagent's reply) and runs the base stop_gate.py --hook stop
---hook-format json on it, then the base lang_check.py on the reply (--po for a root session or --message-file; --po /
---not-po override). Since 4.0.0+ds.9 it also runs guard (below) with the same --config on the session whose reply it
+--hook-format json on it, then the base lang_check.py on the reply (a reminder only since 6.0.1, KI-514). A root
+session or --message-file is a reply to the PO (--po / --not-po override). Since 4.0.0+ds.9 it also runs guard (below) with the same --config on the session whose reply it
 checks and that session's subagents only (not on every other log the filters match: older rounds, other projects),
 the reply's root session counted as the Director when the reply goes to the PO (--director / --root-director add more):
 `STEP guard: OK|ERROR|SKIP|INVALID`. Since 6.0.0+ds.13 it also hands out what waits for the Director in the project's box
 (tools/notices.py): `REMINDER` lines, for example what the user said after REQUESTS.md was last kept (KI-375) or a
 request that did not reach the delivered version (KI-347). DSH has no hook that could give them to the model; the output
 of this command is a tool result, which the model reads, and only what was printed here is marked as given. A reminder
-never changes the verdict. A stop_gate block (or its repeat for the same reply), a lang_check ERROR or a
+never changes the verdict. A stop_gate block (or its repeat for the same reply) or a
 guard ERROR is FAIL, with one NEXT line per rule; --message-file with no session filter has no log to guard (SKIP
 and a NEXT line, the verdict unchanged). The reset time is RESET_AT UNKNOWN (DeepSeek publishes none), so the wake
 step is a 30-minute poll; the Director schedules the wake itself with schedule_create (the start prompt's point 6
@@ -1478,8 +1478,7 @@ CLOSEOUT_NEXT = {
     "N13": "work was changed and nothing was run or opened after it (or the reply says done and shows no output): run the check "
            "and paste its output, name a log or evidence record, or write a line `沒測：<原因>`, then run closeout again",
     "N2": "a request or dispatch went out: record WAKE_AT (or a timer) to check its ACK",
-    "lang": "rewrite the reply in the user's language (lang_check.py names the line where it drifted), then run "
-            "closeout again",
+    "lang": "read the reply once: if it drifted to another language, rewrite it in the user's language",
     "repeat": "the same reply was already refused once: fix what the STOP_GATE line names before closing again",
     "consent": "a push or delete ran with no record that the user agreed: tell him what ran; when he did agree, record his "
                "message with adapters/deepseek/dsh_consent.py grant, and next time run dsh_guard.py right before the command",
@@ -1878,20 +1877,18 @@ def closeout(args, checkin=False):
     notes = [line for line in lines if line.strip() and not verdict_line(line)]
     notes = [line for line in notes if not (stop_state in ("BLOCK", "REPEAT") and line.lstrip().startswith("{"))]
     lines_of_stop = lines
-    argv = ["-"] + (["--po"] if po else []) + (["--config", args.config] if args.config else [])
+    argv = ["-"] + (["--config", args.config] if args.config else [])
     code, lines, err = run_base("lang_check.py", argv, target["text"])
     found = [LANG_STATE.match(line) for line in lines]
     lang_line = next((line for line, hit in zip(lines, found) if hit), "")
     lang_state = next((hit.group(1) for hit in found if hit), None)
     if code == 2 or lang_state is None:
         lang_state, lang_line = "INVALID", f"lang_check.py exit {code}: {(err or ' '.join(lines))[-300:]}"
-    elif code == 1:
-        lang_state = "ERROR"
     lang_notes = [line.strip() for line in lines if line.strip() and line != lang_line]
     if checkin and not target["text"].strip():
         lang_state, lang_line, lang_notes = "SKIP", "no reply yet", []
     guard_state, guard_rows, guard_note, guard_lines = closeout_guard(args, po, target)
-    failed = stop_state in ("BLOCK", "REPEAT") or lang_state == "ERROR" or guard_state == "ERROR"
+    failed = stop_state in ("BLOCK", "REPEAT") or guard_state == "ERROR"
     verdict = "FAIL" if failed else ("INVALID" if "INVALID" in (stop_state, lang_state, guard_state) else "PASS")
     nexts = []
     if stop_state in ("BLOCK", "REPEAT"):
@@ -1899,7 +1896,7 @@ def closeout(args, checkin=False):
         nexts += [CLOSEOUT_NEXT["repeat"]] if stop_state == "REPEAT" else []
     if "N2:" in stop_why and stop_state in ("REMIND", "BLOCK", "REPEAT"):
         nexts.append(CLOSEOUT_NEXT["N2"])
-    if lang_state == "ERROR":
+    if lang_state == "WARN":
         nexts.append(CLOSEOUT_NEXT["lang"])
     if guard_state in ("ERROR", "SKIP"):
         nexts.append(CLOSEOUT_NEXT["guard" if guard_state == "ERROR" else "guard_skip"])
@@ -2584,7 +2581,7 @@ def main(argv=None):
     who = closeout_parser.add_mutually_exclusive_group()
     who.add_argument("--po", dest="po", action="store_true", default=None,
                      help="the reply goes to the PO: lang_check --po (default for a root session and --message-file)")
-    who.add_argument("--not-po", dest="po", action="store_false", help="a worker reply: language drift only warns")
+    who.add_argument("--not-po", dest="po", action="store_false", help="a worker reply")
     closeout_parser.add_argument("--director", action="append", default=[],
                                  help="4.0.0+ds.9, the guard step: this session id / agent name is the Director too")
     closeout_parser.add_argument("--root-director", action="store_true",

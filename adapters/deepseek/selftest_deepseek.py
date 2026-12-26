@@ -1097,7 +1097,7 @@ def audit_closeout(tmp):
     stop_gate.py --hook stop and the reply to lang_check (--po for a root session or --message-file). An open todo
     with no legal reason is FAIL (N16, N17 with the UNKNOWN-reset wake step) and stays FAIL the second time (REPEAT,
     a reminder in Claude Code, but nothing here stops a DSH run); an all-done Chinese reply is PASS; an English reply
-    to the PO is FAIL by lang only, WARN with --not-po; --events picks the root session's reply over a worker's, and a
+    is a reminder by lang and stops nothing (6.0.1, KI-514); --events picks the root session's reply over a worker's, and a
     worker's bare "done" is an N13 reminder (6.0.0: no stop); --session-id without --message-file is NOT_RUN. Four mutants are caught."""
     folder = tmp / "co"
     conf = closeout_folder(folder, todo_done=False)
@@ -1112,10 +1112,10 @@ def audit_closeout(tmp):
     expect("all done", "dsh_audit", 0, "closeout", "--message-file", done, "--config", conf, "--session-id", "t-done",
            says=["STEP stop_gate: PASS", "STEP lang: OK", "CLOSEOUT: PASS"])
     english = write(folder / "en.txt", CLOSEOUT_EN)
-    expect("English to the PO", "dsh_audit", 1, "closeout", "--message-file", english, "--config", conf,
-           "--session-id", "t-en", says=["STEP stop_gate: PASS", "STEP lang: ERROR", "CLOSEOUT: FAIL"])
+    expect("English to the PO", "dsh_audit", 0, "closeout", "--message-file", english, "--config", conf,
+           "--session-id", "t-en", says=["po=yes", "STEP stop_gate: PASS", "STEP lang: WARN", "CLOSEOUT: PASS", "rewrite it in the user's language"])
     expect("English, not to the PO", "dsh_audit", 0, "closeout", "--message-file", english, "--config", conf,
-           "--session-id", "t-en-w", "--not-po", says=["STEP lang: WARN", "CLOSEOUT: PASS"])
+           "--session-id", "t-en-w", "--not-po", says=["po=no", "STEP lang: WARN", "CLOSEOUT: PASS"])
     lead = session_events(folder, "lead", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE)
     # 6.0.0: N13 goes by what was done, not by the words: a program was changed and nothing was run after it. A note outside git is no work.
     change = ("edit", {"file_path": "/home/dw/fx/b.py", "old_string": "a", "new_string": "b"})
@@ -1135,11 +1135,11 @@ def audit_closeout(tmp):
                "--config", conf, says="CLOSEOUT: PASS", lacks="N13")
     expect("--session-id alone", "dsh_audit", 2, "closeout", "--session-id", "x", says="NOT_RUN")
     source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
-    failed = 'failed = stop_state in ("BLOCK", "REPEAT") or lang_state == "ERROR"'
+    failed = 'failed = stop_state in ("BLOCK", "REPEAT")'
     mutants = [
-        ("REPEAT not counted as FAIL", failed, 'failed = stop_state in ("BLOCK",) or lang_state == "ERROR"',
+        ("REPEAT not counted as FAIL", failed, 'failed = stop_state in ("BLOCK",)',
          first[:-1] + ["t-mutant-repeat"], 2),
-        ("lang ERROR ignored", failed, 'failed = stop_state in ("BLOCK", "REPEAT")',
+        ("the language reminder without its next step", 'if lang_state == "WARN":', 'if lang_state == "ERROR":',
          ["closeout", "--message-file", english, "--config", conf, "--session-id", "t-mutant-lang"], 1),
         ("--message-file not taken as a PO reply", 'po = (not target["worker"]) if args.po is None else args.po',
          'po = False if args.po is None else args.po',
@@ -1159,7 +1159,9 @@ def audit_closeout(tmp):
         code, out = call_main(module, *argv)
         require(code != 1 and "CLOSEOUT: FAIL" not in out, f"mutant {label} not caught (exit {code}): {tail(out)}")
         require(not label.startswith("last reply") or "N13" not in out, f"mutant {label} not caught: {tail(out)}")
-    return f"open FAIL + REPEAT, done PASS, lang FAIL / WARN, events root + N13, NOT_RUN, {len(mutants)} mutants caught"
+        require(not label.startswith("the language") or "rewrite it" not in out, f"mutant {label} not caught: {tail(out)}")
+        require(not label.startswith("--message-file") or "po=no" in out, f"mutant {label} not caught: {tail(out)}")
+    return f"open FAIL + REPEAT, done PASS, lang only WARN, events root + N13, NOT_RUN, {len(mutants)} mutants caught"
 
 
 @test
@@ -3777,8 +3779,8 @@ def test_b20_dsh_a_yes_taken_back_in_another_conversation(tmp):
     expect("the push of A is stopped", "dsh_guard", 2, *ask, env=env, says="BLOCK")
 
     # checkin prints the line whole, on a line of its own
-    say(rows + [said(2, "main 再推一次吧")])
-    expect("a new yes of A", "dsh_consent", 0, "grant", "--cwd", project, "--message", "aaaaaaaa-0000-4000-8000-000000000002",
+    say(rows + [said(12, "main 再推一次吧")])  # after the words that took the first one back (KI-509)
+    expect("a new yes of A", "dsh_consent", 0, "grant", "--cwd", project, "--message", "aaaaaaaa-0000-4000-8000-000000000012",
            "--", "git", "push", "origin", "main", env=env, says="CONSENT: GRANTED")
     out = run(HERE / "dsh_audit.py", "checkin", *argv[1:], env=here)[1]
     require(any(x.strip().startswith("收回：python") and "--grant G-2" in x and x.rstrip().count("--cwd") == 1 for x in out.splitlines()),
