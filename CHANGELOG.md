@@ -4,9 +4,9 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
-## 6.0.1+ds.14 — 2026-12-26
+## 6.0.1+ds.14 — 2026-12-27
 
-跟上基板 DIRECTOR-WORK 6.0.1（commit `b19899c`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；dsh 自己的部分是雲端測試（KI-506）和發版（KI-507）。
+跟上基板 DIRECTOR-WORK 6.0.1（commit `db89769`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；dsh 自己的部分是雲端測試（KI-506）和發版（KI-507）。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
