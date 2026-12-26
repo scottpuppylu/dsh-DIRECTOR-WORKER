@@ -32,7 +32,7 @@
 
 ## 所屬系列
 
-本變體＝基板 `6.0.0`（`BASE_VERSION`，提交 `97d83df`）＋`adapters/deepseek/`。
+本變體＝基板 `6.0.0`（`BASE_VERSION`，提交 `d4e6f3d`）＋`adapters/deepseek/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|
@@ -74,7 +74,7 @@
 
 ## 新增（只有這個變體有）
 
-`adapters/deepseek/`（見它的 `README.md`）：派工閘門、收工稽核、`dsh_*` 工具、發版同步、`VARIANT.json`；根目錄 `VARIANT_SYNC.md`（跟哪版基板）。
+`adapters/deepseek/`（內容見它的 `README.md`）、根目錄 `VARIANT_SYNC.md`（跟哪版基板）。
 
 ## 沿用上游
 
@@ -107,7 +107,7 @@ python -I -X utf8 <R>/adapters/deepseek/install_deepseek.py install --to <專案
 
 ## 版號規則
 
-`X.Y.Z+ds.N`（`X.Y.Z` 是基板），序號接續前一版，不歸 1；舊 `-ds.N` 仍有效；`ds_version.py` 檢查。
+`X.Y.Z+ds.N`（`X.Y.Z` 是基板），序號接續前一版，不歸 1；`ds_version.py` 檢查。
 
 ## CHANGELOG
 
