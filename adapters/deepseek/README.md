@@ -27,7 +27,7 @@
 | `dsh_guard.py` | 危險指令自我檢查（基板 `guard_rules.json`）；4.0.0 加基板 `runtime.danger`、`runtime.roles`（DW6），只提醒不攔 | 基板 `hook_guard.py` 是 hook |
 | `verify_dsh_run.py`、`test_verify_dsh_run.py`、`VERIFY_DSH_RUN.json`、`fixtures/` | 不信 DSH 自述，從檔案和紀錄驗一次試跑 | DSH 試跑專用 |
 | `ds_version.py` | 版號 `<BASE_VERSION>+ds.<N>`（4.0.0 以前是 `-ds.<N>`，照讀），N 比之前每一版都大（序號接續，不歸零） | 變體自己的序號規則 |
-| `release_ds.py` | 發版：`ds_version` → `base_sync_check` → `selftest_deepseek` → 基板 `release.py` | 同上 |
+| `release_ds.py` | 發版：`ds_version` → `base_sync_check` → `selftest_deepseek`（6.0.1 起看 GitHub 上同一個提交的綠燈，沒有就停；加 `--tests-here` 才在本機跑）→ 基板 `release.py` | 同上 |
 | `base_sync_check.py`、`BASE_SYNC.json` | 每個基板檔逐位元組相同，或登記成覆寫並寫理由；入口呼叫基板 `tools/base_sync_check.py` | 登記表是變體才有的 |
 | `KEPT.json` | 6.0.0：上一版有、這一版換了位置或寫法的東西各去了哪裡（`regress_all.py --kept`） | 變體自己的東西 |
 | `VARIANT.json` | `default_strength` light；6.0.0：`hook_files` 寫明沒有 hook 檔和理由、`consent_command` 和 `rollback_command` 讓基板印的指令直接是 DSH 的、`agent_tools` 讓基板認得 `subagent`；`rules_section` 指向 `AGENTS_PROJECT_SECTION.md`（量必讀鏈時算進去）；5.0.0 `config_keys` 宣告 dsh 自己讀的 director_work.json key（`loop_guard`，設定物件），基板 `setup_check` 不再當打錯字，也不套基板的 true/false 型別 | 基板的預設是 standard |

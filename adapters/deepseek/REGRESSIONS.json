@@ -333,6 +333,22 @@
       "expect": "closeout and checkin in B name a yes for one time of conversation A with the line that takes it back; the line runs on DSH logs and A's push is then stopped; without it A still goes; said once",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_506_dsh_shown_files_are_not_shown_again",
+      "ki": "KI-506",
+      "added": "6.0.1",
+      "expect": "the workflow's own program, run with made-up rounds, takes only a green round of all machines with the same files and else runs everything; what is not in the files is still checked; the link stays",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_507_dsh_a_release_takes_the_round_on_github",
+      "ki": "KI-507",
+      "added": "6.0.1",
+      "expect": "release_ds.py takes the newest finished round of the same commit when it ran the self-test on all machines and is green; no such round, a red one or no answer stops it with the way out; --tests-here runs it here",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

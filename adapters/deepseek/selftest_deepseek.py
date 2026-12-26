@@ -704,20 +704,19 @@ def release_stops(tmp):
                              ("base_sync_check", "kill", "base_sync")):
         marks = tmp / f"marks_{stop}_{mode}"
         marks.mkdir()
-        expect(f"{stop} {mode}", script, 1, "--base", tmp / "base", "--timeout", 3,
+        expect(f"{stop} {mode}", script, 1, "--base", tmp / "base", "--timeout", 3, "--tests-here",
                env={"RELEASE_MARKS": str(marks), f"RELEASE_STUB_{stop}": mode},
                says=f"RELEASE_DS: FAIL step={step}", lacks="step=release")
         require(not (marks / "release").exists(), f"release.py ran after {stop} {mode}")
     marks = tmp / "marks_ok"
     marks.mkdir()
-    expect("all ok", script, 0, "--base", tmp / "base", "--dry-run-flag", env={"RELEASE_MARKS": str(marks)},
+    expect("all ok", script, 0, "--base", tmp / "base", "--dry-run-flag", "--tests-here", env={"RELEASE_MARKS": str(marks)},
            says=["STEP ds_version: OK exit=0", "STEP base_sync: OK exit=0", "STEP selftest_ds: OK exit=0",
                  "RELEASE_DS: PASS step=release exit=0"])
-    require("--dry-run-flag" in (marks / "release").read_text(encoding="utf-8"), "release.py did not get the options")
+    require("--dry-run-flag --tests-here" in (marks / "release").read_text(encoding="utf-8"), "release.py did not get the options")
     marks = tmp / "marks_release_fail"
     marks.mkdir()
-    expect("release.py fails", script, 4, "--base", tmp / "base", env={"RELEASE_MARKS": str(marks),
-                                                                      "RELEASE_STUB_release": "fail"},
+    expect("release.py fails", script, 4, "--base", tmp / "base", "--tests-here", env={"RELEASE_MARKS": str(marks), "RELEASE_STUB_release": "fail"},
            says="RELEASE_DS: FAIL step=release exit=4")
     module = load(HERE / "release_ds.py", "selftest_release_ds")
     for code in (None, -9, True):
@@ -4285,6 +4284,138 @@ def part_of(names, part, jobs):
     return module.share(names, part, jobs, SECONDS, __file__)
 
 
+SHOWN_ASK = r'''
+import contextlib, datetime, io, json, os, pathlib, sys, tempfile
+tools, flow, code = sys.argv[1], sys.argv[2], sys.stdin.read()
+sys.path.insert(0, tools)
+import selftest
+now = datetime.datetime.now(datetime.timezone.utc)
+at = lambda days: (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+good = {"id": 7, "conclusion": "success", "status": "completed", "event": "push", "created_at": at(1), "head_branch": "candidate/9.9.9", "head_sha": "a" * 40, "html_url": "u7", "head_commit": {"tree_id": "t1"}}
+rounds = {"candidate": good, "main": dict(good, head_branch="main"), "a part of the matrix on another branch": dict(good, head_branch="wip/x"), "a tag": dict(good, head_branch="v9.9.9"),
+          "red": dict(good, conclusion="failure"), "not ended": dict(good, conclusion=None, status="in_progress"), "other files": dict(good, head_commit={"tree_id": "t2"}),
+          "old": dict(good, created_at=at(20)), "a pull request": dict(good, event="pull_request"), "none": None, "no answer": "no answer", "by hand": good, "this round itself": dict(good, id=9)}
+selftest.git_said, out = (lambda root, *args: "t1"), {}
+for what, run in rounds.items():
+    def api(path):
+        if run == "no answer":
+            return None
+        return json.dumps({"workflow_runs": [good] if f"/{flow}/" not in path else [run] if run else []}).encode()  # the other workflows and the base are green
+    selftest.cloud_api = api
+    with tempfile.TemporaryDirectory() as folder:
+        said = pathlib.Path(folder, "out")
+        said.write_text("", encoding="utf-8")
+        os.environ.update(GITHUB_REPOSITORY="o/x", GITHUB_RUN_ID="9", GITHUB_EVENT_NAME="workflow_dispatch" if what == "by hand" else "push", GITHUB_OUTPUT=str(said))
+        with contextlib.redirect_stdout(io.StringIO()):
+            exec(compile(code, "plan", "exec"), {"__name__": "__main__"})
+        out[what] = dict(line.split("=", 1) for line in said.read_text(encoding="utf-8").splitlines())["shown"]
+print(json.dumps(out))
+'''
+
+
+def shown_wrong(flow, name, suite):
+    """What is wrong with how the adapter's workflow leaves out what a round showed on the same files (the program in its job `plan` is run)."""
+    jobs = dict(re.findall(r"^  ([\w-]+):[ \t]*\n((?:(?:    .*|[ \t]*|  #.*)\n)+)", flow.split("\njobs:\n", 1)[1] + "\n", re.M))
+    plan, wrong = jobs.pop("plan", ""), []
+    code = re.search(r"<<'EOF'\n(.*?)\n +EOF\n", plan, re.S)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", SHOWN_ASK, str(HERE.parent.parent / "tools"), name], input=re.sub(r"^ {10}", "", code.group(1), flags=re.M) if code else "",
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+    try:
+        said = json.loads(done.stdout)
+    except ValueError:
+        return [f"the program of the job plan does not run: {done.stderr[-300:]}"]
+    wrong += [f"{what}: shown={shown!r}" for what, shown in said.items() if shown != ("7" if what in ("candidate", "main") else "")]
+    wrong += [] if re.search(r"^on:\n  push:\n    branches-ignore: \[gh-pages\]", flow, re.M) else ["a push of a tag starts it"]
+    wrong += [] if "shown: ${{ steps.plan.outputs.shown }}" in plan and re.search(r"if: \$\{\{ steps\.plan\.outputs\.shown != '' \}\}\n(?: .*\n)*? +run: echo .*\$ROUND.*GITHUB_STEP_SUMMARY", plan) else ["no link to the round"]
+    wrong += [] if jobs else ["no job"]
+    for job, text in jobs.items():
+        wrong += [] if re.search(r"^    needs: plan\n    if: \$\{\{ !cancelled\(\) ", text, re.M) else [f"{job}: nothing runs when the plan gave no answer"]
+        head, steps = text.split("\n    steps:\n", 1)
+        if "needs.plan.outputs.shown == ''" in head:  # the whole job is left out: only one that has nothing but the self-test
+            wrong += [f"{job}: a check of what is not in the files is left out"] * ("matrix:" in head or f"{suite}.py" not in steps)
+            continue
+        for step in re.split(r"^      - ", steps, flags=re.M)[1:]:
+            gated = "needs.plan.outputs.shown == ''" in step
+            if (f"{suite}.py" in step) != gated:
+                wrong.append(f"{job}: {step.splitlines()[0]}: {'a check of what is not in the files is left out' if gated else 'the self-test runs again'}")
+    wrong += [] if re.search(r"fromJSON\(needs\.plan\.outputs\.shown != '' && '\[\{\"os\":\"ubuntu-24\.04\",\"python\":\"3\.12\",\"part\":\"1/\d\"\}\]' \|\| \(", flow) else ["every machine starts again"]
+    return wrong
+
+
+SHOWN_MUTANTS = (("a round that ran a part of the matrix counts", ' if str(run.get("head_branch")) == "main" or str(run.get("head_branch")).startswith("candidate/")]', "]"),
+                 ("the round of another workflow counts", 'path.replace("/selftest.yml/", "/FLOW/")', "path"), ("tags start it", "    branches-ignore: [gh-pages]", "    branches-ignore_: [gh-pages]"),
+                 ("no answer means nothing runs", "if: ${{ !cancelled() ", "if: ${{ success() "), ("the self-test runs again", "        if: ${{ needs.plan.outputs.shown == '' }}\n", ""),
+                 ("the tags are not looked at", "if: ${{ !cancelled() }}", "if: ${{ !cancelled() && needs.plan.outputs.shown == '' }}"), ("no link", ' | tee -a "$GITHUB_STEP_SUMMARY"', ""), ("every machine again", "needs.plan.outputs.shown != '' && '[", "needs.plan.outputs.none != '' && '["))
+
+
+def test_ki_506_dsh_shown_files_are_not_shown_again(tmp):
+    """6.0.1 KI-506, dsh: a push to main ran the adapter's self-test again on the very files the candidate round had shown, and a tag once more. The program in the
+    workflow is run with made-up rounds: only a green round of all machines with the same files counts; whatever cannot be told runs everything."""
+    text = (REPO / ".github" / "workflows" / "deepseek-adapter.yml").read_text(encoding="utf-8")
+    wrong = shown_wrong(text, "deepseek-adapter.yml", "selftest_deepseek")
+    require(not wrong, f"KI-506: {wrong}")
+    for what, old, new in SHOWN_MUTANTS:
+        changed = text.replace(old.replace("FLOW", "deepseek-adapter.yml"), new, 1)
+        require(changed != text and shown_wrong(changed, "deepseek-adapter.yml", "selftest_deepseek"), f"KI-506: not caught: {what}")
+    return f"only a green round of all machines with the same files counts; {len(SHOWN_MUTANTS)} mutations caught"
+
+
+def test_ki_507_dsh_a_release_takes_the_round_on_github(tmp):
+    """6.0.1 KI-507, dsh: release_ds.py ran the whole adapter self-test on the user's computer although GitHub had shown it for the same commit. It
+    takes the newest finished round of this commit when that ran the self-test on all machines and is green; else it says what is missing and stops."""
+    repo = git_repo(tmp / "repo")
+    write(repo / "a.txt", "a\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "a")
+    git(repo, "remote", "add", "origin", "https://github.com/o/x.git")
+    head, now = git(repo, "rev-parse", "HEAD").strip(), datetime.datetime.now(datetime.timezone.utc)
+    base, release = load(BASE_TOOLS / "selftest.py", "ki507_base"), load(BASE_TOOLS / "release.py", "ki507_release")
+
+    def round_of(number, branch="candidate/9.9.9", ended="success", days=1, **more):
+        return {"id": number, "head_sha": head, "head_branch": branch, "status": "completed" if ended else "in_progress", "conclusion": ended, "event": "push",
+                "created_at": (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"), "html_url": f"u{number}", **more}
+    ran, part = [("selftest_deepseek", "success")], "wip/x"
+    cases = {"a green round of all machines": ([round_of(1)], ran, True), "main, which names the round that showed it": ([round_of(2, "main"), round_of(1)], [("selftest_deepseek, shown by round 1", "success")], True),
+             "a newer round still runs": ([round_of(2, "main", None), round_of(1)], ran, True), "a green part beside it": ([round_of(2, part), round_of(1)], ran, True),
+             "no round": ([], ran, False), "a part of the machines alone": ([round_of(1, part)], ran, False), "red": ([round_of(1, ended="failure")], ran, False),
+             "red after a green one": ([round_of(1), round_of(2, "main", "failure")], ran, False), "a part red after the green one": ([round_of(1), round_of(2, part, "failure")], ran, False),
+             "red on all machines, then a green part": ([round_of(1), round_of(2, "main", "failure"), round_of(3, part)], ran, False), "it still runs": ([round_of(1, ended=None)], ran, False), "three weeks old": ([round_of(1, days=21)], ran, False), "a pull request": ([round_of(1, event="pull_request")], ran, False),
+             "another commit": ([round_of(1, head_sha="b" * 40)], ran, False), "green without the self-test": ([round_of(1)], [("selftest_deepseek", "skipped"), ("base_sync_check", "success")], False),
+             "the self-test red in a job that may fail": ([round_of(1)], [*ran, ("selftest_deepseek", "failure")], False), "no answer": (None, ran, False)}
+
+    def wrong(module):
+        out, module.base_tool = [], lambda repo, name: {"selftest": base, "release": release}[name]
+        for what, (rounds, steps, want) in cases.items():
+            def api(path):
+                require(path.startswith("repos/o/x/actions/"), f"KI-507: asked for {path}")
+                said = {"jobs": [{"steps": [{"name": n, "conclusion": c} for n, c in steps]}]} if "/jobs?" in path else {"workflow_runs": rounds}
+                return None if rounds is None else json.dumps(said).encode()
+            base.cloud_api = api
+            seen, why = module.cloud_selftest(repo, "origin")
+            out += [] if bool(seen) == want and why else [f"{what}: {why}"]
+        return out
+    path = HERE / "release_ds.py"
+    source, module = path.read_text(encoding="utf-8"), load(path, "ki507_release_ds")
+    require(not wrong(module), f"KI-507: {wrong(module)}")
+    for what, old, new in (("a red or old round counts", "if not base.green_round(one):", "if False:"), ("only the newest whole round is looked at", "for one in (max(ended, key=lambda r: r[\"id\"]), newest):", "for one in (newest,):"),
+                           ("a part of the machines counts", "whole = [r for r in ended if", "whole = [r for r in ended if True or"), ("another commit counts", "r[\"head_sha\"] == head and ", ""),
+                           ("a round that never ran it counts", "if not ends or set(ends) != {\"success\"}:", "if False:"), ("the oldest counts", "newest = max(whole", "newest = min(whole"),
+                           ("a pull request blocks or counts", "for r in said if r[\"head_sha\"] == head and r[\"status\"] == \"completed\" and r[\"event\"] != \"pull_request\"", "for r in said if r[\"head_sha\"] == head")):
+        require(source.count(old) == 1 and wrong(load(path, "ki507_mutant", source.replace(old, new))), f"KI-507: not caught: {what}")
+
+    ran_here = []
+    module.run = lambda command, timeout: ran_here.append([pathlib.Path(command[4]).name, *command[5:]]) or 0
+    for what, seen, more, code, files in (("nothing on GitHub", None, [], 1, ["ds_version.py", "base_sync_check.py"]), ("green on GitHub", {"id": 1}, [], 0, ["ds_version.py", "base_sync_check.py", "release.py"]),
+                                          ("asked to run here", None, ["--tests-here"], 0, ["ds_version.py", "base_sync_check.py", "selftest_deepseek.py", "release.py"])):
+        module.cloud_selftest = lambda *a: (seen, "why it is so")
+        del ran_here[:]
+        got, out = call_main(module, "--repo", str(repo), "--base", str(tmp / "base"), *more)
+        require(got == code and [r[0] for r in ran_here] == files, f"KI-507 {what}: exit {got}, ran {ran_here}: {tail(out)}")
+        require(("--tests-here" in ran_here[-1]) == bool(more), f"KI-507 {what}: release.py was given {ran_here[-1]}")
+        require(more or "why it is so" in out and (code == 0 or "or add --tests-here" in out), f"KI-507 {what}: does not say why or what to do: {tail(out)}")
+    return f"{len(cases)} kinds of rounds; no proof stops with the way out; --tests-here runs both here; 7 mutations caught"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
@@ -4311,6 +4442,7 @@ def main(argv=None):
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
+                               test_ki_506_dsh_shown_files_are_not_shown_again, test_ki_507_dsh_a_release_takes_the_round_on_github,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,
                                test_ki_405_dsh_dispatch_check_reaches, test_ki_405_dsh_reader_says_why, test_ki_375_dsh_ledger_reads_the_newest_words]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
