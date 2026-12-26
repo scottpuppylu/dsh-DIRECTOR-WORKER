@@ -1,4 +1,4 @@
-r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 6.0.1+ds.14).
+r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 6.1.0+ds.15).
 
   python -I -X utf8 adapters/deepseek/selftest_deepseek.py [--only NAME,NAME] [--verbose] [--keep]
 
@@ -670,7 +670,7 @@ def ds_version_serial(tmp):
     expect("heading not the version", "ds_version", 1, "check", "--repo", head, says="DS_VERSION: FAIL")
     (ok / "BASE_VERSION").unlink()
     expect("no BASE_VERSION", "ds_version", 2, "check", "--repo", ok, says="DS_VERSION: INVALID")
-    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=6.0.1+ds.14", "DS_VERSION: PASS"])
+    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=6.1.0+ds.15", "DS_VERSION: PASS"])
     return "ds.8 / +ds.9 PASS; ds.1 / tag above / +ds tag / base mismatch / heading FAIL; missing file INVALID"
 
 
@@ -898,7 +898,7 @@ def usage_numbers(tmp):
     require(data.get("quota", {}).get("reset_at") == "UNKNOWN" and data["quota"]["percent"] is None
             and data["quota"]["poll_minutes"] == 30, f"quota: {data.get('quota')}")
     expect("quota line", "dsh_usage", 0, "--cache-root", cache, "--sessions-root", sessions,
-           says="USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=總監用schedule_create排(開始提示詞第6點)")
+           says="USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=總監用schedule_create排(開始提示詞第3點)")
     bad = tmp / "bad_cache"
     write(bad / "session-22222222-2222-4222-8222-222222222222.json", json.dumps({"version": 7, "record": {
         "identity": {"formatVersion": 7, "createdAt": 1700000000000, "cwd": "/home/dw/proj"},
@@ -1664,26 +1664,31 @@ def verify_dsh_run_unittest(tmp):
 @test
 def wake_no_manual(tmp):
     """Unreleased (no manual steps, WO_AGY_DSH_NO_MANUAL_STEPS): the N17 wake is scheduled by the Director with
-    schedule_create, not by the user. The start prompt holds the user's advance request (point 6, schedule_create,
-    this_session, WAKE_AT, RESUME_STATE), the adapter README's N17 row says the Director schedules it and that the
+    schedule_create, not by the user. The start prompt holds the user's advance request (point 3, schedule_create,
+    dsh_wake.py), START.md says where and when (this_session, WAKE_AT), the adapter README's N17 row says the Director schedules it and that the
     advance request is not tried yet (未實測) with the chat and system-scheduler fallbacks, dsh_usage's quota line and
     closeout's N17 NEXT name schedule_create, and nothing still tells the user to schedule it as the main path. Each
     check is fed a broken copy too."""
     start = (REPO / "README.md").read_text(encoding="utf-8")
+    page = (REPO / "START.md").read_text(encoding="utf-8")  # 6.1.0 KI-527: the details moved here from the prompt
     adapter = (HERE / "README.md").read_text(encoding="utf-8")
     usage = (HERE / "dsh_usage.py").read_text(encoding="utf-8")
     audit = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
     NL = chr(10)  # read_text gives LF line ends on every OS
 
-    def problems(start, adapter, usage, audit):
+    def problems(start, page, adapter, usage, audit):
         found = []
         prompt = start.split("```text", 1)[-1].split("```", 1)[0]
-        point6 = prompt.split(NL + "6. ", 1)[-1] if NL + "6. " in prompt else ""
-        for word in ("我事先明確要求", "schedule_create", "this_session", "WAKE_AT", "RESUME_STATE", "不用再問我"):
-            if word not in point6:
-                found.append(f"start prompt point 6 lacks {word}")
+        point3 = prompt.split(NL + "3. ", 1)[-1].split(NL + "4. ", 1)[0] if NL + "3. " in prompt else ""
+        for word in ("我事先明確要求", "schedule_create", "dsh_wake.py", "不用再問我"):
+            if word not in point3:
+                found.append(f"start prompt point 3 lacks {word}")
+        wake = next((line for line in page.splitlines() if line.startswith("| 排喚醒")), "")
+        for word in ("schedule_create", "this_session", "WAKE_AT", "dsh_wake.py"):
+            if word not in wake:
+                found.append(f"START.md wake row lacks {word}")
         row = next((line for line in adapter.splitlines() if line.startswith("| **N17")), "")
-        for word in ("總監自己用 `schedule_create`", "開始提示詞第 6 點", "未實測"):
+        for word in ("總監自己用 `schedule_create`", "開始提示詞第 3 點", "未實測"):
             if word not in row:
                 found.append(f"adapter README N17 row lacks {word}")
         if "請使用者用系統排程" in row:
@@ -1696,18 +1701,19 @@ def wake_no_manual(tmp):
         if "wake=請使用者用系統排程" in quota_line or "schedule_create" not in quota_line:
             found.append("dsh_usage quota line does not name schedule_create")
         n17 = audit.split('"N17":', 1)[-1].split('"N13":', 1)[0]
-        if "schedule_create" not in n17 or "point 6" not in n17:
-            found.append("closeout N17 NEXT does not name schedule_create and the start prompt's point 6")
+        if "schedule_create" not in n17 or "point 3" not in n17:
+            found.append("closeout N17 NEXT does not name schedule_create and the start prompt's point 3")
         return found
 
-    bad = problems(start, adapter, usage, audit)
+    bad = problems(start, page, adapter, usage, audit)
     require(not bad, "; ".join(bad))
     mutants = {
-        "no point 6": (start.replace(NL + "6. 我事先明確要求", NL + "6. 我"), adapter, usage, audit),
-        "row back to the user": (start, adapter.replace("喚醒由總監自己用 `schedule_create`", "喚醒寫成「請使用者用系統排程」，"), usage, audit),
-        "not marked untried": (start, adapter.replace("未實測", "已實測"), usage, audit),
-        "quota line back": (start, adapter, usage.replace("wake=總監用schedule_create排", "wake=請使用者用系統排程"), audit),
-        "closeout back": (start, adapter, usage, audit.replace("schedule the wake yourself with schedule_create",
+        "no request": (start.replace("我事先明確要求", "我"), page, adapter, usage, audit),
+        "no time in START.md": (start, page.replace("`WAKE_AT`", ""), adapter, usage, audit),
+        "row back to the user": (start, page, adapter.replace("喚醒由總監自己用 `schedule_create`", "喚醒寫成「請使用者用系統排程」，"), usage, audit),
+        "not marked untried": (start, page, adapter.replace("未實測", "已實測"), usage, audit),
+        "quota line back": (start, page, adapter, usage.replace("wake=總監用schedule_create排", "wake=請使用者用系統排程"), audit),
+        "closeout back": (start, page, adapter, usage, audit.replace("schedule the wake yourself with schedule_create",
                                                                "ask the user to schedule the wake")),
     }
     missed = [name for name, args in mutants.items() if not problems(*args)]
@@ -1884,7 +1890,7 @@ def ki029_texts():
     operations = (HERE / "DSH_OPERATIONS.md").read_text(encoding="utf-8")
     audit = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
     return {
-        "start prompt point 6": prompt.split(NL + "6. ", 1)[-1].split(NL + NL, 1)[0] if NL + "6. " in prompt else "",
+        "start prompt point 3": prompt.split(NL + "3. ", 1)[-1].split(NL + "4. ", 1)[0] if NL + "3. " in prompt else "",
         "adapter README wake section": adapter.split("## 額度、重置時間、喚醒", 1)[-1].split(NL + "## ", 1)[0],
         "DSH_OPERATIONS wake row": next((line for line in operations.splitlines() if line.startswith("| 叫醒")), ""),
         "closeout N17 NEXT": audit.split('"N17":', 1)[-1].split('"N13":', 1)[0],
@@ -2164,8 +2170,8 @@ def test_ki_124_dsh_gitignore(tmp):
     entry = registry["overrides"].get(".gitignore") or {}
     require(entry.get("why") and re.fullmatch(r"[0-9a-f]{64}", entry.get("base_sha256", "")),
             f"ki124: .gitignore is not a recorded override in BASE_SYNC.json: {entry}")
-    readme = (REPO / "README.md").read_text(encoding="utf-8")
-    require("`.gitignore`" in readme, "ki124: the root README does not name the .gitignore override")
+    page = (REPO / "VARIANT_SYNC.md").read_text(encoding="utf-8")  # 6.1.0 KI-527: moved here from README.md
+    require("`.gitignore`" in page, "ki124: VARIANT_SYNC.md does not name the .gitignore override")
     return f"{len(wanted)} paths ignored, {len(kept)} look-alikes kept, override recorded"
 
 
@@ -2323,7 +2329,7 @@ def test_ki_038_dsh_topup_is_decision(tmp):
     require("要 PO 自己儲值" not in readme, "ki038: the adapter README still hands the top-up to the PO as a step")
     require("儲不儲值、儲多少是 PO 的決定" in readme and "要不要儲值？" in readme and "要你決定的事" in readme,
             "ki038: the adapter README does not word the top-up as the PO's decision")
-    expect("manual steps in the adapter docs", REPO / "tools" / "manual_step_scan.py", 0, HERE, REPO / "README.md",
+    expect("manual steps in the adapter docs", REPO / "tools" / "manual_step_scan.py", 0, HERE, REPO / "README.md", REPO / "START.md",
            lacks="MANUAL_STEP")
     step = write(tmp / "ki038_step.md", "## 要你做的事\n\n- 請 PO 自己跑 `dsh_wake.py arm`。\n")
     expect("the scan still finds a step", REPO / "tools" / "manual_step_scan.py", 1, step, says="MANUAL_STEP")  # stops again since base 3cbb969
@@ -2495,7 +2501,7 @@ def test_ki_193_dsh_setup_check_utf8_bytes(tmp):
 
 
 def test_ki_250_dsh_must_read_chain(tmp):
-    """5.0.0 C4V (DSH1, KI-250): the DSH must-read chain (README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs and
+    """5.0.0 C4V (DSH1, KI-250): the DSH must-read chain (START.md, BOOTSTRAP.md, its map's 每輪必讀 docs and
     the DW section DSH loads from the project AGENTS.md on every turn, adapters/deepseek/AGENTS_PROJECT_SECTION.md)
     stays under the 24 KB cap with at least 2048 bytes free as a CRLF checkout (AR-010, AR-056), in the general mode
     and in beginner mode (+ docs/12a). Before C4V the beginner chain had margin 1283: the README was cut, the limit

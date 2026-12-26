@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`dsh-DIRECTOR-WORKER` `6.0.1+ds.14`）跟隨基板 `6.0.1`（commit `78ba126`；發版標籤 `v6.0.1` 由基板發版時打）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`dsh-DIRECTOR-WORKER` `6.1.0+ds.15`）跟隨基板 `6.1.0`（commit `c17d9e3`，還沒發版）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -13,9 +13,9 @@ python -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版號�
 下面三行由工具讀，格式照抄，只改值：
 
 ```text
-BASE_VERSION = 6.0.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 78ba126   # 合併進來的基板 commit（7～40 位 hex）
-<!-- 6.0.1：BASE_COMMIT 是合併時的基板 6.0.1 提交；基板發版前再有提交時，合進來後一起改。 -->
+BASE_VERSION = 6.1.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
+BASE_COMMIT = c17d9e3   # 合併進來的基板 commit（7～40 位 hex）
+<!-- 6.1.0：BASE_COMMIT 是合併時的基板 6.1.0 提交；基板發版前再有提交時，合進來後一起改。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 
@@ -29,11 +29,32 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 | 基板檔 | 為什麼要改 |
 |---|---|
-| `README.md` | DeepSeek Harness 變體說明頁（`6.0.1+ds.14`、系列表照 `templates/VARIANT_README.md` 的版面、新增／沿用／拿掉／跨變體借用／安裝，配合 24 KB 必讀鏈上限） |
+| `START.md` | 給 AI 讀的入口：第 1 節選版本和基板一字不差，第 2 節是 DeepSeek Harness 的讀法和安裝，檔案地圖多一列平台說明 |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
-| `VERSION` | 變體版號 `6.0.1+ds.14`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `VERSION` | 變體版號 `6.1.0+ds.15`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 | `.gitignore` | 基板的行照原順序不動（5.0.0 起基板已含 `.DS_Store`、`Thumbs.db`、`.dw_state/`），後面多擋 DSH 工作副本會產生的 `.memsearch/`、`_work/`（KI-124） |
 
-## 從別的變體借的做法
+## 所屬系列
 
-寫在 `README.md` 的〈跨變體借用〉表，這裡不重寫。
+本變體＝基板 `6.1.0`（`c17d9e3`）＋`adapters/deepseek/`。五個版本的網址和適合誰用見 `README.md`「選哪一個版本」，版號看各自的發行頁。
+
+## 新增（只有這個變體有）
+
+`adapters/deepseek/`（內容見它的 `README.md`）。
+`README_REPO.json` 寫這個平台自己的字，兩頁和圖由基板的樣板產生（`tools/readme_build.py --write`），不手改。
+
+## 沿用上游（和基板逐位元組相同）
+
+覆寫 4 檔（`CHANGELOG.md`、`VERSION`、`.gitignore`、`START.md`）；其餘全部沿用，理由見 `adapters/deepseek/BASE_SYNC.json`；`.gitignore` 多擋 `.memsearch/`、`_work/`。
+
+## 拿掉（NOT_PORTED）
+
+hook（改用 `START.md`「在 DSH 上」表裡的指令）；Claude 專用工具不用。
+
+## 跨變體借用
+
+無：已併進基板（`CHANGELOG-upstream.md` 3.0.0）。
+
+## 版號規則
+
+基板 `X.Y.Z`；變體 `X.Y.Z+ds.N`，序號接續前一版，不歸 1；舊 `-` 版號仍有效；`ds_version.py` 檢查。

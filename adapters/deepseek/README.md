@@ -1,6 +1,6 @@
-# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.0.1+ds.14）
+# adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.0+ds.15）
 
-這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 README「沿用上游」）。
+這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 `VARIANT_SYNC.md`「沿用上游」）。
 裝到專案時放在 `<REPO>/DIRECTOR/adapters/deepseek/`，基板工具在 `<REPO>/DIRECTOR/tools/`：DSH 工具先找自己的資料夾，再找兩層上的 `tools/`。
 所有工具只用標準函式庫，Python 3.9 以上；最後一行是 `<名稱>: PASS|FAIL ...` 這類結論，exit 0 才算過，沒有結束碼（逾時、被殺、啟動失敗）一律當失敗。
 
@@ -55,7 +55,7 @@
 | **待送的提醒**（6.0.0，KI-347、KI-359、KI-375） | 基板把提醒放進專案的信箱，由 hook 在下一輪交給 AI；DSH 沒有這種 hook。替代：`dsh_audit.py closeout` 把信箱裡的提醒印成 `REMINDER` 行，總監自己跑這個指令，輸出就是它讀到的工具結果。先印出來，才記成已送達。6.0.0（KI-405）：不靠 closeout 也收得到，`dsh_audit.py checkin` 在開工時跑，`dsh_dispatch.py` 每次派工自己跑一次；上一輪有動手卻沒跑 closeout，也會在這裡說。兩個都沒跑的一輪仍然看不到。這一步在真的 DSH App 裡**未實測**。 |
 | **檢查說清楚查了什麼**（6.0.0，KI-348） | `dsh_audit.py guard` 印 `CHECKED`／`NOT_CHECKED`（哪些工具沒有規則在看）；`guard`、`loops`、`reads` 一個對話都沒對到時是 `NOT_RUN`、exit 2，不當成通過。 |
 | **N16 沒理由不准停** | 同上：最後回覆說要收工、待辦沒做完、又不是三種合法情況，closeout 就 FAIL，印 NEXT。第二次同一則回覆是 REPEAT，在 Claude Code 只提醒，這裡照樣 FAIL（沒有卡死問題：DSH 本來就不會被它擋住）。 |
-| **N17 喚醒鏈** | 同上，重置時間讀不到，所以基板 `stop_gate.py wake` 給 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT`。喚醒由總監自己用 `schedule_create`（`target: this_session`）在 `WAKE_AT` 排：開始提示詞第 6 點就是使用者事先的明確要求，不再叫使用者自己排（見「額度、重置時間、喚醒」；DSH 認不認這種事先要求**未實測**，不認時的退路也寫在那裡）。 |
+| **N17 喚醒鏈** | 同上，重置時間讀不到，所以基板 `stop_gate.py wake` 給 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT`。喚醒由總監自己用 `schedule_create`（`target: this_session`）在 `WAKE_AT` 排：開始提示詞第 3 點就是使用者事先的明確要求，不再叫使用者自己排（見「額度、重置時間、喚醒」；DSH 認不認這種事先要求**未實測**，不認時的退路也寫在那裡）。 |
 | **B7 接點** | 呼叫工具前（`hook_guard.py --hook pre-tool`）、回覆結束（`stop_gate.py --hook stop`）、規則載入（`doctor.py --rules-load-record`）：DSH 都沒有對應事件，本平台不支援。替代：`dsh_guard.py`／`dsh_audit.py guard` 呼叫同一支 `hook_guard` 的函式；`dsh_audit.py closeout` 把最後回覆組成 Stop hook 同款 stdin JSON 餵 `stop_gate.py --hook stop --hook-format json`；規則載入改讀 DSH 自己的指令外掛紀錄（`dsh_doctor.py --rules-load`，`--record-out` 轉成基板格式）。 |
 | **N18 只有效能測試排隊** | 照基板 PERF／FUNC 分類。`selftest_deepseek.py` 全部是 FUNC（不量效能），可以和別人一起跑；基板全套 selftest 照基板規矩（拿 dwlock／重工作鎖）。 |
 | **預設裝在專案層級** | `install_deepseek.py` 只寫 `<REPO>/DIRECTOR/` 和這個專案自己的 git 設定（推送前檢查）；本變體沒有任何使用者層級的設定要裝（hook 橋沒有接），所以不問要不要裝到使用者層級。 |
@@ -65,11 +65,11 @@
 - **額度百分比、重置時間：NOT_AVAILABLE。** DeepSeek API 是預付餘額制。官方 API 文件「Get User Balance」（`GET /user/balance`，api-docs.deepseek.com）只回 `is_available` 和餘額；「Rate Limit」頁只寫併發限制和 429，沒有百分比、視窗或重置時間。DSH 桌面版（本機 0.2.2-rc.5 安裝包）的紀錄只有每一步的 token 數，額度用完時只有「沒有可用餘額，請儲值」的對話框。所以一律 `USAGE_UNKNOWN`／`RESET_AT: UNKNOWN`，每 30 分鐘輪詢，不用猜的數字。
 - **排程喚醒：總監自己排（開始提示詞事先要求；未實測）。** 出處同上（本機 0.2.2-rc.5 安裝包 `resources/app.asar` 裡 `dsh-tool-schedule` 的說明）：
   - `schedule_create(title, prompt, rrule, target)` 到點把 `prompt` 當成「使用者送來的排程訊息」送進目標 session；`target: this_session` 就是叫醒總監自己這個 session。桌面版要開著才會到點；停機後只補送最近一次。只有根 session 能用，子代理呼叫會被拒。
-  - 工具政策只有一句：「Only create or modify scheduled tasks at the user's explicit request」。開始提示詞第 6 點是使用者自己貼的話，寫明要總監在 `WAKE_AT` 用 `schedule_create` 排喚醒，所以總監照做，不再另外問。
+  - 工具政策只有一句：「Only create or modify scheduled tasks at the user's explicit request」。開始提示詞第 3 點是使用者自己貼的話，寫明要總監在 `WAKE_AT` 用 `schedule_create` 排喚醒，所以總監照做，不再另外問。
   - 做法：`stop_gate.py wake` 寫好 `WAKE_AT` 後，`schedule_create` 一次（`rrule` 兩行：`DTSTART` = `WAKE_AT`，要寫 UTC 結尾 `Z` 或 `TZID`；`RRULE:FREQ=DAILY;COUNT=1` 是只叫一次；`target: this_session`；`prompt` 寫「讀 DIRECTOR/RESUME_STATE.md 接續」），再用 `schedule_list` 確認並記進 `GUARDS.md`。
   - **未實測**：模型會不會把開始提示詞當成這條政策要的明確要求，要在真的 DSH 帳號跑過才知道（會花 DeepSeek 餘額，本版沒跑）。
   - 5.0.0 查本機的真實紀錄（KI-126）：這台電腦 132 個 DSH session（2026-10-23～12-02）一次 `schedule_*` 呼叫都沒有，所以還是**未實測**，要 PO 在真的 DSH 帳號跑一輪才驗得到（交 PO 最後驗）。跑過後總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_audit.py wakes`：列出每次 `schedule_*` 呼叫，`schedule_create` 另列 `target`、有沒有 `DTSTART`、是不是只叫一次（`COUNT=1`）、DSH 有沒有拒絕；最後一行 `DSH_WAKES ... schedule_create=0` 就是還沒排過。到點有沒有真的送到，紀錄裡看不出來（`NOT_VERIFIED`），要看那個 session 在 `WAKE_AT` 之後有沒有接著跑。
-  - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 桌面版到時可能沒開：總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_wake.py arm --wake-at <WAKE_AT>`，建一次性的系統排程在 `WAKE_AT` 開 DSH（`dsh://open`；只在使用者登入時跑、不存密碼、到點一小時後自己刪；只刪自己記在 `<D>/dsh_wake.json` 的），桌面版一開，`schedule_create` 排的訊息就會送到。開始提示詞第 6 點已同意，不另外問、不請使用者自己設。目前只有 Windows（`schtasks`）；**未實測**：真的系統排程沒在本機建過（測試用假的排程器），到點開 DSH 後訊息有沒有送到也沒試。③ 排程工具不在（`minimal` 預設）時，開 app 也不會自己接續：寫好 `RESUME_STATE.md` 停下，回報裡寫明「下次開對話就接續」；要自動接續得在 DSH 開排程工具（使用者層設定，照開始提示詞第 3 點先列清單問）。
+  - 退路（DSH 不認、或拒絕建立時）：① 用 `ask_user_question` 請使用者在對話回一句「好，幫我排」，這句就是當下的明確要求，再排；② 桌面版到時可能沒開：總監自己跑 `python -I -X utf8 <D>/adapters/deepseek/dsh_wake.py arm --wake-at <WAKE_AT>`，建一次性的系統排程在 `WAKE_AT` 開 DSH（`dsh://open`；只在使用者登入時跑、不存密碼、到點一小時後自己刪；只刪自己記在 `<D>/dsh_wake.json` 的），桌面版一開，`schedule_create` 排的訊息就會送到。開始提示詞第 3 點已同意，不另外問、不請使用者自己設。目前只有 Windows（`schtasks`）；**未實測**：真的系統排程沒在本機建過（測試用假的排程器），到點開 DSH 後訊息有沒有送到也沒試。③ 排程工具不在（`minimal` 預設）時，開 app 也不會自己接續：寫好 `RESUME_STATE.md` 停下，回報裡寫明「下次開對話就接續」；要自動接續得在 DSH 開排程工具（使用者層設定，照開始提示詞第 3 點先列清單問）。
   - 餘額用完不是時間到就會好：儲不儲值、儲多少是 PO 的決定（要付錢，只有 PO 能付；5.0.0 KI-038）。總監在回報的「要你決定的事」只寫一句「DeepSeek 餘額不足，要儲值才能繼續；要不要儲值？」，不寫操作步驟；喚醒只是到時再試。
 
 ## 權限（DW6；查證結果）
@@ -100,7 +100,7 @@ DSH 官方有 hook 橋外掛 `@deepseek-ai/dsh-hooks-claude-code`（另有 Codex
 
 ## 沿用上游
 
-除了根目錄 README 列的四個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
+除了 `VARIANT_SYNC.md` 列的四個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
 `dsh_session.py` 的 `--worker-worktree`、`--cwd-check`、`--temp-env`、`--worktree-status` 只印 `MOVED: ... tools/worktree.py ...`，不做事。
 
 ## 拿掉（NOT_PORTED）
@@ -210,4 +210,4 @@ python -I -X utf8 <D>/adapters/deepseek/dsh_stop.py WO-012 --worktree <那條工
 
 ## 版本
 
-本資料夾和 repo 同版：`VERSION` 是 `6.0.1+ds.14`，`BASE_VERSION` 是 `6.0.1`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。
+本資料夾和 repo 同版：`VERSION` 是 `6.1.0+ds.15`，`BASE_VERSION` 是 `6.1.0`。新發行照基板 4.0.0 的寫法 `<BASE_VERSION>+ds.<N>`；已發布的舊版（例如 `3.0.0-ds.8`）照舊，工具照讀。`3.0.0-ds.9` 沒有發行。改了什麼看根目錄 `CHANGELOG.md`。

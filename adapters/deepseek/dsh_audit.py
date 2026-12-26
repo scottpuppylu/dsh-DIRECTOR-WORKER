@@ -108,7 +108,7 @@ of this command is a tool result, which the model reads, and only what was print
 never changes the verdict. A stop_gate block (or its repeat for the same reply) or a
 guard ERROR is FAIL, with one NEXT line per rule; --message-file with no session filter has no log to guard (SKIP
 and a NEXT line, the verdict unchanged). The reset time is RESET_AT UNKNOWN (DeepSeek publishes none), so the wake
-step is a 30-minute poll; the Director schedules the wake itself with schedule_create (the start prompt's point 6
+step is a 30-minute poll; the Director schedules the wake itself with schedule_create (the start prompt's point 3
 is the user's explicit request; not tried on a live DSH).
 
   python -I -X utf8 adapters/deepseek/dsh_audit.py closeout --session <Director session id> --config director_work.json
@@ -1470,7 +1470,7 @@ CLOSEOUT_NEXT = {
     "N17": "record the next wake for every window: python -I -X utf8 tools/stop_gate.py wake --window 5h --reset "
            "UNKNOWN --write [--config CFG] (and --window week); DeepSeek publishes no reset time, so it is RESET_AT: "
            "UNKNOWN and a poll every 30 minutes; then schedule the wake yourself with schedule_create (target "
-           "this_session, DTSTART = WAKE_AT, RRULE COUNT=1): the start prompt's point 6 is the user's explicit "
+           "this_session, DTSTART = WAKE_AT, RRULE COUNT=1): the start prompt's point 3 is the user's explicit "
            "request. If DSH refuses, ask the user for one line in chat, then schedule. If the DSH app may be closed "
            "at WAKE_AT, run adapters/deepseek/dsh_wake.py arm --wake-at WAKE_AT yourself (a one-time system task "
            "that opens DSH; do not ask the user to set one up); without the schedule tools write RESUME_STATE.md "

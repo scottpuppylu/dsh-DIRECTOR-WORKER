@@ -4,6 +4,20 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
+## 6.1.0+ds.15 — 2026-12-27
+
+還沒發版；日期是開始合併的那天。跟到基板 DIRECTOR-WORK 6.1.0 的工作分支（commit `c17d9e3e1256d1d61bad8581d9d896f9dd218335`），基板發版前還會再跟一次。MINOR：和基板 6.1.0 同一個理由，內容見 `CHANGELOG-upstream.md` 的 6.1.0 段；這裡只寫 DeepSeek Harness 版自己的部分。
+
+| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
+|---|---|---|
+| 基板 6.1.0 到這個提交為止的檔案 | 沿用 | 逐位元組相同，由 `base_sync_check --strict` 核對 |
+| KI-527（README 重做、`START.md`） | 改寫 | 版面和圖用基板那一套；DeepSeek Harness 的名稱、安裝、實際攔得到什麼寫在 `README_REPO.json` |
+
+- KI-527：`README.md`（中文）、`README.en.md`（英文）改成給人看的介紹頁，「它做不到的事」有一張表，寫明每一項在 DeepSeek Harness 上會不會停、試到哪裡、哪些沒測過。
+- KI-527：給 AI 讀的內容（選版本、這個平台的安裝和讀法、檔案地圖）搬到 `START.md`；維護用的段落搬到 `VARIANT_SYNC.md`。
+
+對齊初衷：使用者不用多做事（貼一段話就開始，AI 自己選版本）；初衷 5（成品要真的對：沒測過的寫沒測）。
+
 ## 6.0.1+ds.14 — 2026-12-27
 
 跟上基板 DIRECTOR-WORK 6.0.1（commit `78ba126da4161363771bdaf3563fa0b8add3dfe7`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；dsh 自己的部分是雲端測試（KI-506）和發版（KI-507）。

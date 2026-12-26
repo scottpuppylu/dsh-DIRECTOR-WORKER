@@ -34,8 +34,8 @@ report reads only the plain-JSON cache. --loops-config FILE passes a loops confi
 logs cannot be read the line is `LOOPS NOT_RUN <reason>` and the report is unchanged.
 
 4.0.0+ds.9 (H): the text report ends with `USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=請使用者用系統排程
-(NOT_AVAILABLE ...)`. Unreleased (no manual steps): wake=總監用schedule_create排(開始提示詞第6點), the Director schedules the wake itself with
-schedule_create (target this_session); the start prompt's point 6 is the user's explicit request (not yet tried
+(NOT_AVAILABLE ...)`. Unreleased (no manual steps): wake=總監用schedule_create排(開始提示詞第3點), the Director schedules the wake itself with
+schedule_create (target this_session); the start prompt's point 3 is the user's explicit request (not yet tried
 on a live DSH; fallbacks in adapters/deepseek/README.md) and the JSON report has the same facts under "quota": DeepSeek publishes no quota percentage or
 reset time (see QUOTA below).
 
@@ -62,10 +62,10 @@ import sys
 # the reset is RESET_AT: UNKNOWN (base stop_gate.py wake then polls every 30 minutes), and DSH cannot wake a stopped
 # session by itself without a scheduled task: schedule_create (target this_session) delivers its prompt to the
 # session at WAKE_AT, but only on the user's explicit request. Unreleased (no manual steps): the start prompt's
-# point 6 is that request, so the Director schedules it; not tried on a live DSH (fallbacks in the README). Sources and limits: adapters/deepseek/README.md "額度、重置時間、喚醒".
+# point 3 is that request, so the Director schedules it; not tried on a live DSH (fallbacks in the README). Sources and limits: adapters/deepseek/README.md "額度、重置時間、喚醒".
 QUOTA = {"percent": None, "status": "USAGE_UNKNOWN", "reset_at": "UNKNOWN", "poll_minutes": 30,
-         "wake": "總監用schedule_create排(開始提示詞第6點)", "availability": "NOT_AVAILABLE"}
-QUOTA_LINE = ("USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=總監用schedule_create排(開始提示詞第6點) (NOT_AVAILABLE: DeepSeek publishes no "
+         "wake": "總監用schedule_create排(開始提示詞第3點)", "availability": "NOT_AVAILABLE"}
+QUOTA_LINE = ("USAGE_UNKNOWN RESET_AT: UNKNOWN poll=30m wake=總監用schedule_create排(開始提示詞第3點) (NOT_AVAILABLE: DeepSeek publishes no "
               "quota percent or reset time)")
 
 
