@@ -32,15 +32,15 @@
 
 ## 所屬系列
 
-本變體＝基板 `6.0.0`（`BASE_VERSION`，提交 `469218b`）＋`adapters/deepseek/`。
+本變體＝基板 `6.0.1`（`BASE_VERSION`，提交 `4b14752`）＋`adapters/deepseek/`。
 
 | repo | 給哪個平台用 | 目前版號 |
 |---|---|---|
-| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `6.0.0` |
-| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `6.0.0+cld.7` |
-| **dsh（本 repo）** https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek Harness | `6.0.0+ds.13` |
+| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `6.0.1` |
+| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `6.0.1+cld.8` |
+| **dsh（本 repo）** https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek Harness | `6.0.1+ds.14` |
 | cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `5.1.0+cdx.19` |
-| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `6.0.0+agy.13` |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `6.0.1+agy.14` |
 
 ## 在 DSH 上（和 BOOTSTRAP 不同的地方）
 
