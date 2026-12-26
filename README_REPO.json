@@ -76,5 +76,13 @@
    "c3": ["成品合不合你的意",
    "Whether you will like it"]
   }
- }
+ },
+ "choices_title": ["需求卡和選擇題",
+   "The brief and the choices"],
+ "choices": ["- 要看圖才選得出來的事，選項和成品截圖記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問你，每題附總監的建議。這一版沒有網頁可以點。",
+   "- When you need to see something to choose, the options and real screenshots are noted in `DIRECTOR/PO_PENDING.md` and it asks you in the chat, each with the director's advice. This version has no web page for that."],
+ "done_seen": ["檢查沒過",
+   "the check failed"],
+ "push_note": ["這是有掛鉤的平台印的字；在 DeepSeek Harness 上是 git 停下推送，印的字不一樣。",
+   " These are the words on platforms with hooks; with DeepSeek Harness git stops the push and prints other words."]
 }
