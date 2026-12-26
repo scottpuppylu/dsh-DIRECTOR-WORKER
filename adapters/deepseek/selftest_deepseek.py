@@ -4146,11 +4146,30 @@ def test_c4s2b_dsh_config_keys_from_base(tmp):
             "typo noted; order_limits checked")
 
 
+# 6.0.0 (KI-471): seconds of the groups in the cloud (the slowest system); one that is not here counts as 2
+SECONDS = {"test_ki_018_dsh_what_git_says_in_any_form": 9, "test_ki_030_stop_without_gui": 17, "test_ki_347_dsh_reminders_reach_the_model": 6,
+        "test_ki_372_dsh_a_delete_stays_on_the_list_he_answered": 13, "test_ki_372_dsh_a_look_uses_no_yes": 9, "test_ki_372_dsh_guard_consent": 8,
+        "test_ki_372_dsh_push_check_runs_before_an_ai_push": 14, "test_ki_375_dsh_ledger_reads_the_newest_words": 5,
+        "test_ki_405_dsh_checkin_without_closeout": 32, "test_ki_405_dsh_the_hook_reminders_come_later": 17, "test_ki_409_dsh_pause_works": 9,
+        "test_ki_418_dsh_a_worker_uses_no_yes": 9, "test_ki_422_dsh_back_to_the_version_before": 34,
+        "test_ki_427_dsh_a_long_log_is_read_piece_by_piece": 17}
+
+
+def part_of(names, part, jobs):
+    """6.0.0 (KI-471): the groups of --part K/N, shared out by the base (tools/repeat_groups.py)."""
+    spec = importlib.util.spec_from_file_location("dw_repeat_groups", REPO / "tools" / "repeat_groups.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.share(names, part, jobs, SECONDS, __file__)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
     parser.add_argument("--keep", action="store_true", help="keep the temp folder (printed at the end)")
     parser.add_argument("--only", help="run only these tests (comma-separated); the summary then says ONLY")
+    parser.add_argument("--part", metavar="K/N", help="6.0.0 (KI-471): only the K-th of N parts")
+    parser.add_argument("--jobs", type=int, default=1, metavar="J", help="6.0.0 (KI-471): J parts at the same time, on this computer")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -4175,6 +4194,8 @@ def main(argv=None):
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
+    if not wanted and (args.part or args.jobs > 1):
+        wanted = part_of([f.__name__ for f in everything], args.part, args.jobs)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dsh-selftest-"))
     passed = failed = skipped = 0
     try:
