@@ -4,13 +4,13 @@
 
 **序號只往上加**（PO 2026-11-28）：`ds.N` 接著上一版，基板換版也不歸 1（2.6.0-ds.7 的下一版是 3.0.0-ds.8，不是 3.0.0-ds.1）。`adapters/deepseek/ds_version.py check` 驗這條，`release_ds.py` 發版前先跑它。2.6.0-ds.7 以前的紀錄照原樣留在下面；那時的 `CHANGELOG-upstream.md` 是 DW 2.x 的拷貝，現在換成基板 3.0.0 的。
 
-## 6.0.0+ds.13 — 2026-12-24
+## 6.0.0+ds.13 — 2026-12-27
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `f28702a`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `0d91e49`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 6.0.0 的檔案（KI-340～490） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 6.0.0 的檔案（KI-340～491） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | DSH 的對話紀錄格式不同，由 `dsh_consent.py` 抄成基板讀得懂的一份，判斷照用基板 `consent.py` |
 | KI-359、KI-347、KI-375（提醒送到總監） | 改寫 | DSH 沒有能把提醒交給 AI 的 hook，改由 `dsh_audit.py closeout` 印出來 |
 | KI-348（檢查說清楚查了什麼） | 改寫 | `dsh_audit.py` 自己的檢查也照做 |
@@ -93,7 +93,7 @@
   - `tools/guard_rules.json`：G01、G02 改指向 `consent.py`；暫停時放行 `git add` 和 `git commit`（KI-364、KI-372）。
 - `AGENTS_PROJECT_SECTION.md`、`DSH_OPERATIONS.md`、`README.md`：開工和壓縮後先跑 `dsh_audit.py checkin`，收工前一定跑 `closeout`；hook 橋的段落改成官方文件查到的內容。
 
-### 同一版再加上的（基板 KI-431～490）
+### 同一版再加上的（基板 KI-431～491）
 
 這些和基板同一套程式；DSH 沒有掛鉤，所以「擋」的意思都是 `dsh_guard.py`、`dsh_audit.py` 這些總監自己跑的指令說「不要做」。
 
