@@ -59,7 +59,10 @@
         "test_c4s_dsh_block_rows_registered"
       ],
       "added": "6.0.0",
-      "ki": "KI-418"
+      "ki": "KI-418",
+      "basis": "fact",
+      "basis_on": "指令的語法（跑哪支記錄程式、寫哪個檔），和這個對話紀錄裡使用者有沒有說過話",
+      "other_languages": "same"
     },
     {
       "id": "DSH_PUSH_NOT_AGREED",
@@ -75,7 +78,10 @@
         "test_c4s_dsh_block_rows_registered"
       ],
       "added": "6.0.0",
-      "ki": "KI-372"
+      "ki": "KI-372",
+      "basis": "verbatim",
+      "basis_on": "是不是 AI 發起（指令視窗有 DSH 對話編號），和同意紀錄引的使用者原話是不是逐字在對話紀錄裡",
+      "other_languages": "same"
     }
   ]
 }

@@ -6,11 +6,11 @@
 
 ## 6.0.0+ds.13 — 2026-12-24
 
-跟上基板 DIRECTOR-WORK 6.0.0（commit `97d83df`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
+跟上基板 DIRECTOR-WORK 6.0.0（commit `f28702a`）。MAJOR 跟著基板；修實際專案用 5.1.0 時遇到的問題，沒有新的必填欄位。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.0 段；這裡只寫 dsh 自己的部分。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
-| 基板 6.0.0 的檔案（KI-340～430） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
+| 基板 6.0.0 的檔案（KI-340～490） | 沿用 | 逐位元組相同，`base_sync_check --strict` 是 PASS |
 | KI-351、KI-372（使用者的同意） | 改寫 | DSH 的對話紀錄格式不同，由 `dsh_consent.py` 抄成基板讀得懂的一份，判斷照用基板 `consent.py` |
 | KI-359、KI-347、KI-375（提醒送到總監） | 改寫 | DSH 沒有能把提醒交給 AI 的 hook，改由 `dsh_audit.py closeout` 印出來 |
 | KI-348（檢查說清楚查了什麼） | 改寫 | `dsh_audit.py` 自己的檢查也照做 |
@@ -92,6 +92,27 @@
   - `templates/AGENTS.md`：寫明修缺陷先寫假設再動手；整理規則時漏了這半句，補回來（KI-407）。
   - `tools/guard_rules.json`：G01、G02 改指向 `consent.py`；暫停時放行 `git add` 和 `git commit`（KI-364、KI-372）。
 - `AGENTS_PROJECT_SECTION.md`、`DSH_OPERATIONS.md`、`README.md`：開工和壓縮後先跑 `dsh_audit.py checkin`，收工前一定跑 `closeout`；hook 橋的段落改成官方文件查到的內容。
+
+### 同一版再加上的（基板 KI-431～490）
+
+這些和基板同一套程式；DSH 沒有掛鉤，所以「擋」的意思都是 `dsh_guard.py`、`dsh_audit.py` 這些總監自己跑的指令說「不要做」。
+
+- 刪資料庫、儲存區、叢集或雲端上的東西之前先要使用者同意（KI-475）：`dsh_guard.py` 會叫停，使用者答應的那一行由總監用 `dsh_consent.py grant` 記下，只放行那一行。一次丟掉沒提交的修改、用鏡像複製刪目的地的檔案，也一樣先問。
+- 使用者說過「收工檢查只要提醒」之後，總監記一次（`dsh_consent.py grant --always --message <訊息編號> -- stop-gate-remind`），`closeout` 就只提醒、不擋；取消（`done`）馬上恢復照擋（KI-481）。
+- 會叫停的檢查都寫明憑什麼停；只看字的，總監讀過寫一句就能放行。用日文、西班牙文等語言寫的專案也一樣檢查。提醒附上原文，只問一件事（KI-485、KI-486）。
+- 已經解決的提醒不再列出來（KI-479）。回覆語言的提醒和其他提醒一樣，由 `checkin`、`closeout` 印成 `REMINDER`，說過就不重複。
+- 總監自己改檔沒有工單、要求和決定做到一半就不見、檢查被改鬆、跑了 0 個測試，都會列出來（KI-455、KI-458、KI-477）。
+- 在別的對話說過「不要」，「從現在起都可以」的同意就不再算數；`dsh_consent.py status`、`read` 會列出那一筆和取消它的指令（KI-489）。
+- 電腦忙的時候怎麼跑測試：新工具 `tools/heavy_run.py`（KI-480）。
+
+改到的規則檔（和基板相同）：`PURPOSE.md`、`docs/01_roles_authority.md`、`docs/02_work_orders_gates.md`、`docs/03_communication.md`、`docs/04_quota_efficiency.md`、`docs/05_models_effort.md`、`docs/06b_on_demand_procedures.md`、`docs/07_quality_gates.md`、`docs/11_claude_desktop.md`、`docs/12_chat_to_product.md`、`docs/12a_before_brief.md`、`docs/13_bootstrap_details.md`、`docs/14_user_guide.md`、`docs/15_upgrading.md`、`templates/`、`tools/guard_rules.json`。README 為了留在必讀上限內，刪了兩處重複的說明。
+
+### 已知限制（這一版要知道的）
+
+- DSH 沒有掛鉤：`dsh_guard.py` 沒被跑到，刪資料這類動作就沒有人擋。它只認得列出來的指令寫法，寫在程式碼、SQL 檔或容器裡的刪除看不到。
+- 收工檢查只提醒：程式查得到那句話是使用者說的、沒被改過，查不出他是不是在講收工檢查，由總監讀；他改口後要總監記下來才恢復照擋。
+- 壓縮前先說摘要要留什麼、`dw-worker` 和 `dw-reader` 子代理、守門時限（KI-476）是 Claude Code 掛鉤和子代理的功能，DSH 用不到。
+- 初衷卡缺欄位的提醒，沒跑 `checkin`、`closeout` 就看不到；要當場查就跑 `spec_gate.py check`（KI-439）。
 
 ### 從 5.x 升級
 

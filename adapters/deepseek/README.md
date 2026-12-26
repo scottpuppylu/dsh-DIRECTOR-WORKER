@@ -141,6 +141,8 @@ DSH 官方有 hook 橋外掛 `@deepseek-ai/dsh-hooks-claude-code`（另有 Codex
 - 有紀錄時 `dsh_guard.py` 印 `NOTE` 和原話、exit 0；別的分支、`--force`、標籤照樣要停。`git reset --hard`、`git clean` 會丟掉東西時，同意過也不放行：先提交存檔點，真的要做由使用者自己執行。沒有紀錄時它寫明下一步是什麼。
 - 使用者之後又說了別的話：`dsh_guard.py` 列出那幾則，總監讀完用 `dsh_consent.py read --upto <編號> --verdict 仍有效|改了|取消` 記一次就繼續，不用重問。
 - 只有對話框送出的訊息和選擇題的回答算使用者的話；工單、外掛訊息、工具輸出、子代理的話都不算。只有總監記錄和使用：子代理跑 `dsh_consent.py grant` 或自己改紀錄檔，`dsh_guard.py` 叫它停（`DSH_WORKER_RECORD`）；它推送或刪除時拿總監的紀錄也不算數，要回報總監。已經記下的，`dsh_audit.py guard` 列成 `CONSENT_BY_WORKER`。
+- 刪資料庫、儲存區或雲端上的東西（基板 G59，KI-475）一樣記：`grant --message <訊息編號> -- <那一行指令>`，只放行那一行。
+- 使用者說收工檢查只要提醒（KI-481）：`grant --always --message <訊息編號> -- stop-gate-remind`，之後 `closeout` 只提醒；`done <G 編號>` 恢復照擋。
 - `dsh_audit.py guard` 事後對照：跑了但沒有紀錄的推送或刪除印 `CONSENT_NOT_ON_RECORD`。要對得上，執行前先跑一次 `dsh_guard.py`；先檢查不會用掉那次同意，真的推出去（git 推送前那次檢查）才算用掉。刪檔沒有第二次檢查：檢查過、之後又跑了別的指令，就算用過了。
 - 對話抄本放在系統暫存資料夾的 `dw-dsh-chat/`，密鑰先遮掉，每次從 DSH 的紀錄重做；`DW_DSH_CHAT_DIR` 可以換位置。紀錄一段一段讀，不整份放進記憶體（6.0.0，KI-427）：60 MB 的紀錄第一次抄約 8 秒、之後約 1 秒，記憶體約 4 MB；`loops`、`inject`、`build`、`guard`、`closeout` 仍要把要查的那個對話放進記憶體。
 - 刪檔案（`grant … --context <你列名字的那則> -- rm a.txt b.txt`）查三件事實：要刪的每個名字都在總監列給他看的那則或他自己的話裡，實際刪的不能多；他的回覆在清單之後；他後來說的話總監讀過。萬用字元照當時符合的檔案算，資料夾照裡面的檔案算，後來多出來的要再問。沒有紀錄時 `dsh_guard.py` 照樣提醒（G10）；沒有紀錄就刪了的，`dsh_audit.py guard` 會列出來，暫存資料夾和這個對話自己寫的檔不算。

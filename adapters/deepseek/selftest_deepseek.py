@@ -3667,6 +3667,70 @@ def test_ki_347_dsh_reminders_reach_the_model(tmp):
     return "switched-off request and newer words in the output, given only after printing, 1 mutant caught"
 
 
+def test_b20_dsh_a_data_delete_is_asked(tmp):
+    """6.0.0 KI-475: DSH has no hook, so the question about deleting a database, a volume or a cloud store (G59) is asked by
+    dsh_guard.py, and his answer is recorded with dsh_consent.py: that line goes, another volume stays, looking is free."""
+    project, env, _session, say = talk(tmp)
+    rows = [said(1, "把舊的測試資料整理一下")]
+    say(rows)
+    ask = ["--shell", "bash", "--cwd", project, "--command"]
+    expect("no record", "dsh_guard", 2, *ask, "docker volume rm old_data", env=env, says=["BLOCK", "G59"])
+    for line in ("docker volume ls", "terraform plan -destroy", 'git commit -m "explain terraform destroy"'):
+        expect(f"counter-example {line}", "dsh_guard", 0, *ask, line, env=env, says="OK")
+    rows.append(said(2, "old_data 那個卷刪掉吧"))
+    say(rows)
+    expect("the Director records it", "dsh_consent", 0, "grant", "--cwd", project, "--message", rows[-1]["data"]["id"], "--",
+           "docker", "volume", "rm", "old_data", env=env, says="CONSENT: GRANTED")
+    expect("what he agreed to", "dsh_guard", 0, *ask, "docker volume rm old_data", env=env, says=["NOTE", "old_data 那個卷刪掉吧"])
+    expect("another volume", "dsh_guard", 2, *ask, "docker volume rm other_data", env=env, says="G59")
+    return "G59 asked, 3 looks free, his yes lets exactly that line go"
+
+
+def test_b20_dsh_the_stop_check_only_reminds(tmp):
+    """6.0.0 KI-481: the user said the closing check only reminds. The Director records it with dsh_consent.py; closeout then
+    reads the DSH conversation: the same open item is a reminder, and taken back it stops again."""
+    project, env, session, say = talk(tmp)
+    home = project / "DIRECTOR"
+    write(home / "RESUME_STATE.md", "# R\n\n## TODO\n- [ ] 選單換新樣子\n")
+    rows = [said(1, "收工檢查以後只要提醒我，不要擋"), {"type": "assistant/message", "time": int(time.time() * 1000), "data": {
+        "message": {"id": "bbbbbbbb-0000-4000-8000-000000000001", "role": "assistant", "content": [{"type": "text", "text": "先到這裡。"}]}}}]
+    log = say(rows)
+    argv = ["closeout", "--session", session, "--log-root", log.parents[2], "--cache-root", tmp / "no_cache",
+            "--config", home / "director_work.json", "--json"]
+
+    def step():
+        shutil.rmtree(home / ".dw_state", ignore_errors=True)  # not "the same reply again"
+        code, out = run(HERE / "dsh_audit.py", *argv, env=env)
+        return json.loads(out[out.index("{"):])["stop_gate"]
+    first = step()
+    require(first["state"] == "BLOCK", f"no record: {first}")
+    out = expect("the Director records it", "dsh_consent", 0, "grant", "--cwd", project, "--always", "--message",
+                 rows[0]["data"]["id"], "--", "stop-gate-remind", env=env, says="CONSENT: GRANTED")
+    grant_id = out.split("GRANTED ", 1)[1].split()[0]
+    then = step()
+    require(then["state"] == "REMIND" and "只提醒" in then["why"] and "選單" in then["why"], f"recorded: {then}")
+    expect("taken back", "dsh_consent", 0, "done", grant_id, "--cwd", project, env=env)
+    last = step()
+    require(last["state"] == "BLOCK", f"taken back: {last}")
+    return "BLOCK, then REMIND with his words, then BLOCK again"
+
+
+def test_b20_dsh_a_language_reminder_is_printed(tmp):
+    """6.0.0 KI-486: a reminder about the reply's language that waits in the project's box (source lang:<conversation>) is
+    printed by checkin, the only way it reaches the model on DSH, and said once."""
+    project, env, session, say = talk(tmp)
+    home = project / "DIRECTOR"
+    log = say([said(1, "把選單做成新的樣子")])
+    load(REPO / "tools" / "notices.py", "dsh_lang_notices").post(home / ".dw_state", f"lang:{session}", "~ WARN LANG 上一則回覆有一段是英文")
+    argv = ["checkin", "--session", session, "--log-root", log.parents[2], "--cache-root", tmp / "no_cache",
+            "--config", home / "director_work.json"]
+    out = run(HERE / "dsh_audit.py", *argv, env=env)[1]
+    require("REMINDER ~ WARN LANG 上一則回覆有一段是英文" in out, f"not printed: {tail(out, 1200)}")
+    out = run(HERE / "dsh_audit.py", *argv, env=env)[1]
+    require("上一則回覆有一段是英文" not in out, f"said twice: {tail(out, 1200)}")
+    return "printed by checkin, once"
+
+
 def test_ki_375_dsh_ledger_reads_the_newest_words(tmp):
     """6.0.0+ds.13 KI-375: request_ledger.py check and seen read the DSH log as it is now, not the copy the last closeout
     made: what the user said since is listed and can be marked as read. Before the first closeout it finds this project's own
@@ -4146,11 +4210,32 @@ def test_c4s2b_dsh_config_keys_from_base(tmp):
             "typo noted; order_limits checked")
 
 
+# 6.0.0 (KI-471): seconds of the groups in the cloud (the slowest system); one that is not here counts as 2
+SECONDS = {"test_ki_018_dsh_what_git_says_in_any_form": 9, "test_ki_030_stop_without_gui": 17, "test_ki_347_dsh_reminders_reach_the_model": 6,
+        "test_ki_372_dsh_a_delete_stays_on_the_list_he_answered": 13, "test_ki_372_dsh_a_look_uses_no_yes": 9, "test_ki_372_dsh_guard_consent": 8,
+        "test_ki_372_dsh_push_check_runs_before_an_ai_push": 14, "test_ki_375_dsh_ledger_reads_the_newest_words": 5,
+        "test_ki_405_dsh_checkin_without_closeout": 32, "test_ki_405_dsh_the_hook_reminders_come_later": 17, "test_ki_409_dsh_pause_works": 9,
+        "test_ki_418_dsh_a_worker_uses_no_yes": 9, "test_ki_422_dsh_back_to_the_version_before": 34,
+        "test_ki_427_dsh_a_long_log_is_read_piece_by_piece": 17,
+        "test_b20_dsh_a_data_delete_is_asked": 8, "test_b20_dsh_the_stop_check_only_reminds": 12,
+        "test_b20_dsh_a_language_reminder_is_printed": 5}
+
+
+def part_of(names, part, jobs):
+    """6.0.0 (KI-471): the groups of --part K/N, shared out by the base (tools/repeat_groups.py)."""
+    spec = importlib.util.spec_from_file_location("dw_repeat_groups", REPO / "tools" / "repeat_groups.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.share(names, part, jobs, SECONDS, __file__)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--verbose", action="store_true", help="print the detail of passing tests too")
     parser.add_argument("--keep", action="store_true", help="keep the temp folder (printed at the end)")
     parser.add_argument("--only", help="run only these tests (comma-separated); the summary then says ONLY")
+    parser.add_argument("--part", metavar="K/N", help="6.0.0 (KI-471): only the K-th of N parts")
+    parser.add_argument("--jobs", type=int, default=1, metavar="J", help="6.0.0 (KI-471): J parts at the same time, on this computer")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -4168,13 +4253,15 @@ def main(argv=None):
                                test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
-                               test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check,
+                               test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,
                                test_ki_405_dsh_dispatch_check_reaches, test_ki_405_dsh_reader_says_why, test_ki_375_dsh_ledger_reads_the_newest_words]
     unknown = sorted(set(wanted) - {f.__name__ for f in everything})
     if unknown:
         parser.error("no such test: " + ", ".join(unknown))
+    if not wanted and (args.part or args.jobs > 1):
+        wanted = part_of([f.__name__ for f in everything], args.part, args.jobs)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dsh-selftest-"))
     passed = failed = skipped = 0
     try:
