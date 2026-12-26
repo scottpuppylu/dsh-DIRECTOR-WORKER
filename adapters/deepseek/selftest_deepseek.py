@@ -22,6 +22,7 @@ import os
 import pathlib
 import py_compile
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -3731,6 +3732,61 @@ def test_b20_dsh_a_language_reminder_is_printed(tmp):
     return "printed by checkin, once"
 
 
+def test_b20_dsh_a_yes_taken_back_in_another_conversation(tmp):
+    """6.0.0+ds.13 base KI-496: a yes for one time given in conversation A can be taken back in B. DSH has no hook when the user
+    speaks, so B's closeout (and checkin) names it with the line that ends it; that line runs as printed on DSH's logs. Nothing
+    reads what he said: without the line A's yes stands. One mutant (the call removed)."""
+    project, env, a, say = talk(tmp)
+    b = "session-99999999-2222-4333-8444-555555555555"
+    config = project / "DIRECTOR" / "director_work.json"
+    here = dict(env, DSH_SESSION_ID=b)
+
+    def reply(number):
+        return {"type": "assistant/message", "time": int(time.time() * 1000), "data": {"message": {
+            "id": f"bbbbbbbb-0000-4000-8000-{number:012d}", "role": "assistant", "content": [{"type": "text", "text": "好的。"}]}}}
+    rows = [said(1, "可以，把目前的 main 推到 origin")]
+    say(rows)
+    ask = ["--shell", "bash", "--cwd", project, "--command", "git push origin main"]
+    expect("the yes of A", "dsh_consent", 0, "grant", "--cwd", project, "--message", rows[0]["data"]["id"], "--",
+           "git", "push", "origin", "main", env=env, says="CONSENT: GRANTED G-1")
+    log = say([said(11, "幫我看一下明天的天氣"), reply(11)], b)
+    argv = ["closeout", "--session", b, "--log-root", log.parents[2], "--cache-root", tmp / "no_cache", "--config", config]
+    wanted = f"--session {a} --from {b} --grant G-1"
+    mutant = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+    old = "        other_yeses(config, folder, call)\n"
+    require(mutant.count(old) == 1, "mutant: the call is not in dsh_audit.py once")
+    kept = dict(os.environ)
+    os.environ.update(here)
+    try:
+        out = call_main(load(HERE / "dsh_audit.py", "dsh_audit_no_other_yes", mutant.replace(old, "")), *argv)[1]
+        require(wanted not in out, f"mutant call removed not caught: {tail(out, 1200)}")
+    finally:
+        os.environ.clear()
+        os.environ.update(kept)
+    out = run(HERE / "dsh_audit.py", *argv, env=here)[1]
+    require(wanted in out and "git push origin main" in out and "收回：python" in out, f"closeout in B: {tail(out, 2000)}")
+    line = next(x for x in out.splitlines() if "收回：python" in x).split("收回：", 1)[1]
+    again = run(HERE / "dsh_audit.py", *argv, env=here)[1]
+    require(wanted not in again, f"said twice: {tail(again, 1200)}")
+    expect("status in B names it", "dsh_consent", 0, "status", "--cwd", project, env=here, says=wanted)
+    expect("unrelated words, no line run: A still goes", "dsh_guard", 0, *ask, env=env, says="NOTE")
+    words = shlex.split(line)
+    require(words[4].endswith("dsh_consent.py"), f"the line: {line}")
+    done = subprocess.run(PY + words[4:], cwd=project, env=dict(os.environ, **here), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = done.stdout.decode("utf-8", "replace")
+    require(done.returncode == 0 and "G-1" in text, f"the printed line: exit {done.returncode}: {tail(text)}")
+    expect("the push of A is stopped", "dsh_guard", 2, *ask, env=env, says="BLOCK")
+
+    # checkin prints the line whole, on a line of its own
+    say(rows + [said(2, "main 再推一次吧")])
+    expect("a new yes of A", "dsh_consent", 0, "grant", "--cwd", project, "--message", "aaaaaaaa-0000-4000-8000-000000000002",
+           "--", "git", "push", "origin", "main", env=env, says="CONSENT: GRANTED")
+    out = run(HERE / "dsh_audit.py", "checkin", *argv[1:], env=here)[1]
+    require(any(x.strip().startswith("收回：python") and "--grant G-2" in x and x.rstrip().count("--cwd") == 1 for x in out.splitlines()),
+            f"checkin in B: {tail(out, 2000)}")
+    return "named in B with a line that ends it, once; no line run: A goes; run: A stops; 1 mutant caught"
+
+
 def test_ki_375_dsh_ledger_reads_the_newest_words(tmp):
     """6.0.0+ds.13 KI-375: request_ledger.py check and seen read the DSH log as it is now, not the copy the last closeout
     made: what the user said since is listed and can be marked as read. Before the first closeout it finds this project's own
@@ -4218,7 +4274,7 @@ SECONDS = {"test_ki_018_dsh_what_git_says_in_any_form": 9, "test_ki_030_stop_wit
         "test_ki_418_dsh_a_worker_uses_no_yes": 9, "test_ki_422_dsh_back_to_the_version_before": 34,
         "test_ki_427_dsh_a_long_log_is_read_piece_by_piece": 17,
         "test_b20_dsh_a_data_delete_is_asked": 8, "test_b20_dsh_the_stop_check_only_reminds": 12,
-        "test_b20_dsh_a_language_reminder_is_printed": 5}
+        "test_b20_dsh_a_language_reminder_is_printed": 5, "test_b20_dsh_a_yes_taken_back_in_another_conversation": 12}
 
 
 def part_of(names, part, jobs):
@@ -4253,7 +4309,7 @@ def main(argv=None):
                                test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
-                               test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed,
+                               test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,
                                test_ki_405_dsh_dispatch_check_reaches, test_ki_405_dsh_reader_says_why, test_ki_375_dsh_ledger_reads_the_newest_words]

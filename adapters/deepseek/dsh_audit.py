@@ -1670,7 +1670,22 @@ def role_env(config):
     return {} if os.environ.get(name) else {name: str(roles.get("director_value") or "director")}
 
 
-def box_texts(config, session, seen_text):
+def other_yeses(config, folder, call):
+    """6.0.0+ds.13 (base KI-496): a yes he gave for one time in another conversation and can still be used is put in the box, with the line that
+    takes it back. A hook does that when he speaks; DSH has none, so closeout and checkin ask. CALL: the Director's, or None."""
+    env = role_env(config) if call else {}
+    try:
+        os.environ.update(env)
+        if call:
+            load_local("heard").other_yeses(folder, call, True)
+    except Exception:  # noqa: BLE001 - a reminder never costs the closeout
+        pass
+    finally:
+        for name in env:
+            os.environ.pop(name, None)
+
+
+def box_texts(config, session, seen_text, call=None):
     """6.0.0+ds.13 (KI-359): ([(source, text)], given) of the reminders that wait for this session in the project's box;
     given(sources) marks them and is called only after they were printed. What the STEP line shows already is not said
     twice: it is marked with whatever is printed."""
@@ -1678,6 +1693,7 @@ def box_texts(config, session, seen_text):
         notices = load_local("notices")
         _, folder = load_local("hook_guard").load_runtime().load_runtime(config)
         state = notices.home(folder) or folder / ".dw_state"
+        other_yeses(config, folder, call)
         rows = notices.waiting(state, session, 20)
     except Exception as error:  # noqa: BLE001
         return [("", f"BOX_UNREADABLE the reminders of this project could not be read ({type(error).__name__})")], lambda sources: None
@@ -1890,7 +1906,7 @@ def closeout(args, checkin=False):
     if any("CONSENT_NOT_ON_RECORD" in line for line in guard_lines):
         nexts.append(CLOSEOUT_NEXT["consent"])
     reminders, given = ([], lambda sources: None) if target["worker"] else \
-        box_texts(args.config, target["session_id"], stop_why + "\n" + "\n".join(lines_of_stop))
+        box_texts(args.config, target["session_id"], stop_why + "\n" + "\n".join(lines_of_stop), call if po else None)
     if not copy:
         guard_lines = ["NOT_CHECKED closeout: 這次沒有對話紀錄可讀，沒有查使用者後來說的話、也沒有拿實際輸出核對；"
                        "加 --session <這個對話的編號>"] + guard_lines
@@ -2077,7 +2093,8 @@ def cmd_checkin(args):
         found.sort(key=lambda item: item[0])
     items = [item for item in found if item[2] is not None or digest_of(item[1]) not in said]
     shown = items[:CHECKIN_SHOWN]
-    texts = {text: " ".join(text.split()) for _, text, _ in shown}
+    lined = {text for _, text, source in shown if source and source.startswith("heard:yes:")}  # KI-496: it holds a line to run as it stands
+    texts = {text: " ".join(text.split()) for _, text, _ in shown if text not in lined}
     path = None
     if len(items) > len(shown) or any(len(text) > CHECKIN_WIDTH for text in texts.values()):
         path = dsh.keep_whole(home, f"checkin-{session[-12:]}", [text for _, text, _ in items])
@@ -2087,6 +2104,9 @@ def cmd_checkin(args):
     state = "NOT_CHECKED " + "、".join(unchecked) + " 沒有查成；" if unchecked else "REMIND " if items else "OK "
     print(f"CHECKIN: {state}" + (f"{len(items)} 則提醒，先列 {len(shown)} 則，急的在前" if items else "沒有新的提醒") + f"（對話 {session}）")
     for _, text, _ in shown:
+        if text in lined:
+            print("REMINDER " + text)
+            continue
         line = " ".join(text.split())
         print("REMINDER " + (line if path is None or len(line) <= CHECKIN_WIDTH else line[:CHECKIN_WIDTH] + "…"))
     if path:

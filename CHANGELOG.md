@@ -103,6 +103,7 @@
 - 已經解決的提醒不再列出來（KI-479）。回覆語言的提醒和其他提醒一樣，由 `checkin`、`closeout` 印成 `REMINDER`，說過就不重複。
 - 總監自己改檔沒有工單、要求和決定做到一半就不見、檢查被改鬆、跑了 0 個測試，都會列出來（KI-455、KI-458、KI-477）。
 - 在別的對話說過「不要」，「從現在起都可以」的同意就不再算數；`dsh_consent.py status`、`read` 會列出那一筆和取消它的指令（KI-489）。
+- 在對話 A 只答應一次的事，使用者到對話 B 可以收回：DSH 沒有掛鉤，改由 B 的 `closeout`、`checkin` 列出他的原話和收回的那一行指令（KI-496）。
 - 電腦忙的時候怎麼跑測試：新工具 `tools/heavy_run.py`（KI-480）。
 
 改到的規則檔（和基板相同）：`PURPOSE.md`、`docs/01_roles_authority.md`、`docs/02_work_orders_gates.md`、`docs/03_communication.md`、`docs/04_quota_efficiency.md`、`docs/05_models_effort.md`、`docs/06b_on_demand_procedures.md`、`docs/07_quality_gates.md`、`docs/11_claude_desktop.md`、`docs/12_chat_to_product.md`、`docs/12a_before_brief.md`、`docs/13_bootstrap_details.md`、`docs/14_user_guide.md`、`docs/15_upgrading.md`、`templates/`、`tools/guard_rules.json`。README 為了留在必讀上限內，刪了兩處重複的說明。

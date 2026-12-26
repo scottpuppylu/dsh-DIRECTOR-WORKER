@@ -325,6 +325,14 @@
       "expect": "a lang:<conversation> reminder waiting in the project's box is printed by checkin as REMINDER, once",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_b20_dsh_a_yes_taken_back_in_another_conversation",
+      "ki": "KI-496",
+      "added": "6.0.0",
+      "expect": "closeout and checkin in B name a yes for one time of conversation A with the line that takes it back; the line runs on DSH logs and A's push is then stopped; without it A still goes; said once",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }
