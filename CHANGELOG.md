@@ -6,7 +6,7 @@
 
 ## 6.0.1+ds.14 — 2026-12-26
 
-跟上基板 DIRECTOR-WORK 6.0.1（commit `5bfefbb`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；dsh 自己的部分是雲端測試（KI-506）和發版（KI-507）。
+跟上基板 DIRECTOR-WORK 6.0.1（commit `f1388c3`）。PATCH：雲端測試瘦身，發版會停下的事都在推送之前先問。基板的改動見 `CHANGELOG-upstream.md` 的 6.0.1 段；dsh 自己的部分是雲端測試（KI-506）和發版（KI-507）。
 
 | 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |
 |---|---|---|
