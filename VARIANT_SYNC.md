@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`dsh-DIRECTOR-WORKER` `6.0.0+ds.13`）跟隨基板 `6.0.0`（commit `97d83df`；發版標籤 `v6.0.0` 由基板發版時打）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`dsh-DIRECTOR-WORKER` `6.0.0+ds.13`）跟隨基板 `6.0.0`（commit `1303e68`；發版標籤 `v6.0.0` 由基板發版時打）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -14,7 +14,7 @@ python -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版號�
 
 ```text
 BASE_VERSION = 6.0.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 97d83df   # 合併進來的基板 commit（7～40 位 hex）
+BASE_COMMIT = 1303e68   # 合併進來的基板 commit（7～40 位 hex）
 <!-- 6.0.0：BASE_COMMIT 是合併時的基板 6.0.0 提交；基板發版前再有提交時，合進來後一起改。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```

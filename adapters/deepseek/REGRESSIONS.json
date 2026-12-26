@@ -301,6 +301,30 @@
       "expect": "closeout does not stop a reply for a line that stands in the left-out middle of a long tool output, and stops a made-up one",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_b20_dsh_a_data_delete_is_asked",
+      "ki": "KI-475",
+      "added": "6.0.0",
+      "expect": "dsh_guard.py stops the delete of a volume without his yes (G59), looking is free, and the yes recorded with dsh_consent.py lets exactly that line go",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_b20_dsh_the_stop_check_only_reminds",
+      "ki": "KI-481",
+      "added": "6.0.0",
+      "expect": "closeout blocks an open item, only reminds with the user's words once dsh_consent.py recorded stop-gate-remind, and blocks again when it is taken back",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_b20_dsh_a_language_reminder_is_printed",
+      "ki": "KI-486",
+      "added": "6.0.0",
+      "expect": "a lang:<conversation> reminder waiting in the project's box is printed by checkin as REMINDER, once",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }
