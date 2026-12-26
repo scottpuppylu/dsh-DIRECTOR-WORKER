@@ -11,7 +11,7 @@
    " It was recorded with the tools all five versions share and a simulated chat. DeepSeek Harness does not stop by itself: step 2 shows up when the director runs the closing check, and the push is stopped by git's own check."],
  "guide": ["這一版的安裝細節、已知限制和還沒測過的清單在[平台說明](adapters/deepseek/README.md)，通用的防護表在[使用說明](docs/14_user_guide.md)。",
    "Setup details, known limits and what is still untested are in the [platform guide](adapters/deepseek/README.md); the general table of guards is in the [user guide](docs/14_user_guide.md) (both in Traditional Chinese)."],
- "decisions": ["3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。\n   要停下等額度或等 worker 時，我事先明確要求你用 schedule_create 排一次喚醒，DSH 可能沒開就用 dsh_wake.py，不用再問我。",
+ "decisions": ["3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。\n   停下等額度或 worker 時，我事先明確要求你用 schedule_create（或 dsh_wake.py）排一次喚醒，不用再問我。",
    "3. You may write the minimum state files in DIRECTOR/; note what I must decide in DIRECTOR/PO_PENDING.md.\n   I ask you now: to wait for quota or a worker, set a wake-up with schedule_create (or dsh_wake.py)."],
  "row_done": ["收工檢查不會過，要補跑；檢查由總監自己執行",
    "The closing check does not pass until it is run; the director starts that check itself"],
