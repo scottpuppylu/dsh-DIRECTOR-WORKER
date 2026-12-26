@@ -43,7 +43,7 @@
 | `tools/consent.py` | `dsh_consent.py` |
 | 排喚醒 | `schedule_create`（target `this_session`、時間 `WAKE_AT`），DSH 可能沒開用 `dsh_wake.py`。啟動提示詞第 3 點就是使用者的要求；沒有那句先問 |
 
-```text
+```bash
 python -I -X utf8 <R>/tools/install.py install --to <專案>/DIRECTOR/tools --execute
 python -I -X utf8 <R>/adapters/deepseek/install_deepseek.py install --to <專案>/DIRECTOR --execute
 ```
