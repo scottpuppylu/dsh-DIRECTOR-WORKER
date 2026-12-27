@@ -3151,6 +3151,10 @@ def test_ki_586_dsh_a_changed_record_is_no_yes(tmp):
         expect(f"look {number}", "dsh_guard", 0, *ask, "git push origin topic", env=env, says="NOTE")
         went, text = push("topic")
         require(went, f"lasting yes, push {number} was stopped: {tail(text)}")
+    expect("the Director himself (base KI-587)", "dsh_guard", 0, *ask, "git push origin topic", env={**env, "DW_SESSION_ROLE": "director"}, says="NOTE")
+    expect("the Director, nothing on record", "dsh_guard", 2, *ask, "git push origin main", env={**env, "DW_SESSION_ROLE": "director"}, says="BLOCK")
+    expect("a part of the repository (base KI-589)", "dsh_guard", 2, *ask, "git subtree push --prefix=a origin topic", env=env, says=["G02", "git subtree split"])
+    expect("a message that names it", "dsh_guard", 0, *ask, "git commit -m 'git subtree push later'", env=env, says="OK")
     book = next(p for p in (project / ".git" / "dw-consents").glob("*.json") if p.name != "judgements.json")
     kept, after = book.read_text(encoding="utf-8"), log.read_bytes()
     for label, names, branch in (("another branch", ["main"], "main"), ("one branch more", ["topic", "main"], "main")):
