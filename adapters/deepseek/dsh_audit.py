@@ -1758,6 +1758,15 @@ class Said:
         return lambda: self.put(after)
 
 
+def whole_name(name, project):
+    """NAME, a file or a folder of a call, by its whole name when it lies in PROJECT: the base compares it with the project's own, and one named
+    short (PROGRA~1) or by a link was taken for a file of somewhere else. Any other name as it is."""
+    if not isinstance(name, str) or not os.path.isabs(name):
+        return name
+    real = pathlib.Path(os.path.realpath(name)) if os.path.isdir(name) else pathlib.Path(os.path.realpath(os.path.dirname(name)), os.path.basename(name))
+    return str(real) if pathlib.Path(os.path.realpath(project)) in (real, *real.parents) else name
+
+
 def as_it_was(rules, call):
     """The base asks before a call whether the script it writes is there already; here the call is over and it always is. CALL, kept up to date
     by the loop: {"tool", "output", "at"}. A write says what it did; a command's file is new when git had it in no commit before."""
@@ -1773,6 +1782,10 @@ def as_it_was(rules, call):
     class Then(type(pathlib.Path())):
         def exists(self, **given):
             return super().exists(**given) and not born(self)
+
+        @property
+        def parents(self):  # whole_name() for what a command writes
+            return pathlib.Path(os.path.realpath(self)).parents
 
     def loaded(name):
         module = load(name)
@@ -1865,7 +1878,8 @@ def work_reminders(copy, home, session, compacted=0, opening=False):
         for number, (_, at, cwd, part, output, before) in enumerate(todo, 1):
             now = moment(at) if at else None
             name, asked = {"send_message": "SendMessage"}.get(part["name"], part["name"]), part.get("input") if isinstance(part.get("input"), dict) else {}
-            call = {"session_id": session, "tool_name": name, "tool_input": asked, "tool_response": output, "cwd": cwd or str(home.parent)}
+            asked = {key: whole_name(value, home.parent) if key in ("file_path", "path", "notebook_path") else value for key, value in asked.items()}
+            call = {"session_id": session, "tool_name": name, "tool_input": asked, "tool_response": output, "cwd": whole_name(cwd, home.parent) or str(home.parent)}
             if number == len(todo) or rules.WRITE_TOOLS.match(name):  # these look at the conversation too; once is enough
                 call["transcript_path"] = copy
             here.update(tool=name, output=output, at=now, before=before)

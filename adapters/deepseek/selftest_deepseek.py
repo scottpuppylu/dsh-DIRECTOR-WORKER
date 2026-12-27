@@ -3787,7 +3787,7 @@ def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
     """6.1.0+ds.15 KI-559: the list of what is there already was noted as given and never printed: work_reminders() took only what the base left
     in `pending`. All a check notes as said counts once it was printed; when the output breaks it comes again. A new script is known by what DSH's
     write says (Created file), a command's by its first commit: the check comes when the file is there. Later one line a round, after a compaction
-    one that says how to see the list; ordinary work and a changed script bring none. The same for what is said of a moment that is over: H-355, H-400, H-455. Six mutants."""
+    one that says how to see the list; ordinary work and a changed script bring none. The same for what is said of a moment that is over: H-355, H-400, H-455; and for a project named by a link or a short name. Eight mutants."""
     project, env, session, written = talk(tmp)
 
     def say(rows):
@@ -3891,6 +3891,31 @@ def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
         say([said(1, "把選單做好"), at_the_time[3], said(3, "繼續"), at_the_time[4]])
         require("H-400" not in real(closing), "the reply of the round before was taken for what was said before the call")
         one = rows[:1] + [made(5, "tools/sales_report.py")]
+        # the project named by a link, as by a short name (RUNNER~1 on GitHub's Windows): the same project, in a temporary folder too
+        linked = tmp / "temp" / "linked"
+        linked.parent.mkdir()
+        if os.name == "nt":
+            import _winapi  # noqa: PLC0415
+            _winapi.CreateJunction(str(project), str(linked))
+        else:
+            os.symlink(project, linked)
+        todo = "# R\n\n## TODO\n一段話 - [ ] 存檔按鈕 owner=a due=2099-01-01\n"
+        write(home / "RESUME_STATE.md", todo)
+        by_link = [said(1, "把選單做好"), tool(2, "write", "Updated file", file_path="DIRECTOR/RESUME_STATE.md", cwd=str(linked), content=todo),
+                   tool(3, "write", "Created file", file_path=str(linked / "tools" / "sales_report.py"), content="print(1)\n")]
+        by_command = [by_link[0], tool(2, "bash", command=f"echo ls > {(linked / 'tools/by_command.sh').as_posix()}")]
+
+        def linked_too(module=None):
+            found = []
+            for rows, words in ((by_link, (head, "HINT TODO_INLINE")), (by_command, (head,))):
+                fresh()
+                say(rows)
+                out = real(closing, module)
+                found += [word in out for word in words]
+            say(one)
+            return found
+        found = linked_too()
+        require(all(found), f"a project named by a link: {found}")
 
         def later(module):  # the second script brings the whole list again
             real(closing, module)
@@ -3905,6 +3930,8 @@ def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
                 ("never given", "        said_all()\n", "", later),
                 ("the file is there now", "and not born(self)", "", lambda m: head not in real(closing, m)),
                 ("the end is taken for the moment of the call", "        at_the_call(rules, here, copy)\n", "", lambda m: not late(m)),
+                ("a link is another project", "return str(real) if pathlib.Path(", "return name if pathlib.Path(", lambda m: linked_too(m)[:2] == [True, False]),
+                ("a link in a command", "pathlib.Path(os.path.realpath(self)).parents", "super().parents", lambda m: not linked_too(m)[2]),
                 ("cut like a sentence", 'or text.startswith("現成的：")', "", lambda m: not any(want.splitlines()[-1] in real(looking, m) for _ in range(4)))):
             require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_audit.py once")
             fresh()
@@ -3913,7 +3940,7 @@ def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
     finally:
         for key, value in saved.items():
             os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
-    return "the whole list once by closeout and by checkin, again after a broken output, one line a round; 3 reminders about the moment of the call; 6 mutants caught"
+    return "the whole list once by closeout and by checkin, again after a broken output, one line a round; 3 reminders about the moment of the call; a project named by a link; 8 mutants caught"
 
 
 def test_b20_dsh_a_data_delete_is_asked(tmp):
@@ -4516,7 +4543,7 @@ def test_c4s2b_dsh_config_keys_from_base(tmp):
 
 # 6.0.0 (KI-471): seconds of the groups in the cloud (the slowest system); one that is not here counts as 2
 SECONDS = {"test_ki_018_dsh_what_git_says_in_any_form": 9, "test_ki_030_stop_without_gui": 17, "test_ki_347_dsh_reminders_reach_the_model": 6,
-        "test_ki_559_dsh_what_was_not_printed_was_not_given": 40,
+        "test_ki_559_dsh_what_was_not_printed_was_not_given": 55,
         "test_ki_372_dsh_a_delete_stays_on_the_list_he_answered": 13, "test_ki_372_dsh_a_look_uses_no_yes": 9, "test_ki_372_dsh_guard_consent": 8,
         "test_ki_372_dsh_push_check_runs_before_an_ai_push": 14, "test_ki_375_dsh_ledger_reads_the_newest_words": 5,
         "test_ki_405_dsh_checkin_without_closeout": 32, "test_ki_405_dsh_the_hook_reminders_come_later": 17, "test_ki_409_dsh_pause_works": 9,
