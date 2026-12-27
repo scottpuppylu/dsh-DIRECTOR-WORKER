@@ -185,6 +185,7 @@ DSH 沒有 hook，所以基板靠 hook 說的話，改由總監自己跑的指�
 | 外來文字像指令（`inject_scan.py`） | 工具呼叫後 | 同上；要查整份紀錄用 `dsh_audit.py inject` | 假對話；讀到的當下不會提醒 |
 | 核准過的同一件事不重問（H-185、H-185S） | 工具呼叫前 | 同上；推送和刪除在 `dsh_guard.py` 當下就說 | 假對話 |
 | 回合結束的提醒（H-176、H-177、H-180P、H-405、`stop_gate.py`、`lang_check.py`） | 回合結束 | closeout；沒跑的下一次 checkin 說 | 假對話 |
+| 動手前先停一次：他說過的話、已經有很像的、一樣的工作交辦過、有沒有更好的做法（H-540、H-542、H-543、H-545，6.1.0） | 工具呼叫前 | DSH 沒有動作前的掛鉤，這幾項不會跑；一樣的工作由派工前檢查（`dsh_dispatch.py`）看 | 做不到（要即時） |
 | 派工前檢查（做過了沒、撞號、送審先寫結論，`dispatch_check.py`） | 派工前 | `dsh_dispatch.py` | 假對話 |
 | 額度停止線、暫停（`usage_line.py`、`pause_ctl.py`） | 工具呼叫前 | `dsh_dispatch.py` 當下停；`dsh_guard.py` 印 BLOCK | 假對話；DeepSeek 沒有百分比，額度線實際上讀不到 |
 | 同一個工具打轉（`loop_guard.py`） | 工具呼叫前 | `dsh_audit.py loops`，自己跑 | 假對話 |
