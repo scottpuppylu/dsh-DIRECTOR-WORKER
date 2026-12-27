@@ -295,6 +295,14 @@
       "suite": "adapters/deepseek/selftest_deepseek.py"
     },
     {
+      "name": "test_ki_586_dsh_a_changed_record_is_no_yes",
+      "ki": "KI-586",
+      "added": "6.1.0",
+      "expect": "a lasting yes lets two pushes go without asking again; its record changed to another branch, or without the run that made it in the DSH log, stops at dsh_guard.py and at git's push check, and the text sends the Director to record it again, not to the user",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
       "name": "test_ki_348_dsh_a_line_from_a_long_output",
       "ki": "KI-348",
       "added": "6.0.0",

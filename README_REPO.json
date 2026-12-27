@@ -34,7 +34,7 @@
  "p15_note": ["裝好之後，在 DeepSeek Harness 上會自動這樣停的是推送。", " Once installed on DeepSeek Harness, a push is what stops by itself."],
  "p16_note": ["在 DeepSeek Harness 上，推送會自動停；其他「會停」的，由總監照規則先問你。", " On DeepSeek Harness a push stops by itself; for the others that “stop”, the director asks you first, by rule."],
  "p18_done": ["還沒跑過，收工檢查不過；", "Not run yet, so the closing check fails;"],
- "p21_stop": ["程式停的是沒有你同意的推送，其他大事由總監先問你，收工時再對一次帳。", "A program stops a push without your yes; for other big things the director asks first, and they are checked again when the work is closed."],
+ "p21_stop": ["程式停的是沒有你同意的推送，其他大事由總監先問你，收工時再對一次帳。你說過「以後也一樣」的推送不會再問你；同意的紀錄對不上時先停下，由總監拿你原來那句話重新登記，也不用再問你。", "A program stops a push without your yes; for other big things the director asks first, and they are checked again when the work is closed. A push you agreed to for good is not asked about again. When the record of your yes does not match, the push stops and the director records your same words again, without asking you."],
  "p23_all": ["下面每一種都實際拿共用的守門程式跑過，全部認得出來，由測試守著：", "Each of these was given to the shared guard; it recognised all of them, and a test keeps watch:"],
  "p26_alone": ["推送會自動停，其他大事先問你，小事不吵你", "A push stops by itself, other big things are asked first, small ones leave you in peace"],
  "p26_look": ["「先跑一週，把收工檢查列出來的整理給我看。」", "“After a week, show me what the closing checks have listed.”"],

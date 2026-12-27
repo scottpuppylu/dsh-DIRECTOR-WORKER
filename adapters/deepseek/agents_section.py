@@ -30,9 +30,9 @@ CHANGES = (  # (base text, DSH text): each must be in the base DW section exactl
     # 5.0.0 C2W: the batch-2 base reworded this line; the repo address is still the one text DSH changes
     ("（https://github.com/scottpuppylu/DIRECTOR-WORK）", "（https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER）"),
 )
-DSH_BLOCK = ("- **DSH（沒有 hook，不會擋）**：開工和壓縮後跑 `dsh_audit.py checkin`；開 worker 前跑 `dsh_dispatch.py`，印 GO 才開；"
+DSH_BLOCK = ("- **DSH（沒有 hook，不會擋）**：開工和壓縮後跑 `dsh_audit.py checkin`；開 worker 前跑 `dsh_dispatch.py`，GO 才開；"
              "危險動作前跑 `dsh_guard.py`，沒回答就不做；收工跑 `dsh_audit.py closeout --session <總監 id> --config director_work.json`，FAIL 照 NEXT 做。"
-             "細節 `adapters/deepseek/README.md`。")
+             "見 `adapters/deepseek/README.md`。")
 DSH_BLOCK_MAX = 400  # bytes (UTF-8, LF): the DSH-only part stays this small; the chain test is the hard line
 
 

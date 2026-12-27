@@ -1,6 +1,6 @@
 # adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.0+ds.15）
 
-這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了七個基板檔，見根目錄 `VARIANT_SYNC.md`「沿用上游」）。
+這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 `VARIANT_SYNC.md`「沿用上游」）。
 裝到專案時放在 `<REPO>/DIRECTOR/adapters/deepseek/`，基板工具在 `<REPO>/DIRECTOR/tools/`：DSH 工具先找自己的資料夾，再找兩層上的 `tools/`。
 所有工具只用標準函式庫，Python 3.9 以上；最後一行是 `<名稱>: PASS|FAIL ...` 這類結論，exit 0 才算過，沒有結束碼（逾時、被殺、啟動失敗）一律當失敗。
 
@@ -100,7 +100,7 @@ DSH 官方有 hook 橋外掛 `@deepseek-ai/dsh-hooks-claude-code`（另有 Codex
 
 ## 沿用上游
 
-除了 `VARIANT_SYNC.md` 列的七個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
+除了 `VARIANT_SYNC.md` 列的四個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
 `dsh_session.py` 的 `--worker-worktree`、`--cwd-check`、`--temp-env`、`--worktree-status` 只印 `MOVED: ... tools/worktree.py ...`，不做事。
 
 ## 拿掉（NOT_PORTED）
@@ -139,6 +139,7 @@ DSH 官方有 hook 橋外掛 `@deepseek-ai/dsh-hooks-claude-code`（另有 Codex
     python -I -X utf8 <D>/adapters/deepseek/dsh_guard.py --command "git push origin main"
 
 - 有紀錄時 `dsh_guard.py` 印 `NOTE` 和原話、exit 0；別的分支、`--force`、標籤照樣要停。`git reset --hard`、`git clean` 會丟掉東西時，同意過也不放行：先提交存檔點，真的要做由使用者自己執行。沒有紀錄時它寫明下一步是什麼。
+- 同意過一次、以後也一樣（`grant --always`）：之後同樣的推送直接照做，不再問使用者。紀錄要對得上 DSH 對話裡登記它的那一次執行（基板 KI-586）：被改過，或那次執行不在對話裡，就停下，總監用同一則訊息重新記一次，不用再問使用者。`dsh_consent.py grant` 單獨跑一次、輸出留完整，跑完才推送。
 - 使用者之後又說了別的話：`dsh_guard.py` 列出那幾則，總監讀完用 `dsh_consent.py read --upto <編號> --verdict 沒收回|不同意|不確定` 記一次：沒收回就繼續，不用重問；另外兩種先問他。只有圖片的訊息會寫「只有圖片」，要自己打開看，不能當同意的依據。
 - 只有對話框送出的訊息和選擇題的回答算使用者的話；工單、外掛訊息、工具輸出、子代理的話都不算。只有總監記錄和使用：子代理跑 `dsh_consent.py grant` 或自己改紀錄檔，`dsh_guard.py` 叫它停（`DSH_WORKER_RECORD`）；它推送或刪除時拿總監的紀錄也不算數，要回報總監。已經記下的，`dsh_audit.py guard` 列成 `CONSENT_BY_WORKER`。
 - 一次同意好幾個版本庫（基板 KI-535，`grant --always … -- scope --repo …`）：要在總監的對話裡先跑 `dsh_consent.py checked …`，推送那一行單獨寫。子代理的紀錄是另一個 session，它跑的 `checked` 這裡對不到，所以由總監自己跑。在 DSH App 裡**未實測**。

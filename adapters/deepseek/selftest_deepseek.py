@@ -181,8 +181,12 @@ def tool(name):
     raise AssertionError(f"no tool {name}.py in {HERE} or {BASE_TOOLS}")
 
 
+TALKS = {}  # (DSH home, session) -> what a run in that made-up conversation leaves in its log (talk())
+
+
 def run(script, *args, cwd=None, env=None, timeout=TIMEOUT):
-    """(exit code, stdout + stderr) of a tool run as its own process."""
+    """(exit code, stdout + stderr) of a tool run as its own process. 6.1.0+ds.15 (base KI-586): a run of dsh_consent.py in a conversation of talk()
+    stands in its log afterwards, as DSH writes it; without it no consent counts."""
     path = script if isinstance(script, pathlib.Path) else tool(script)
     full = dict(os.environ)
     if path.name == "dsh_dispatch.py":  # 6.0.0+ds.13: its check-in reads the logs of the project; not this machine's own
@@ -190,7 +194,11 @@ def run(script, *args, cwd=None, env=None, timeout=TIMEOUT):
     full.update(env or {})
     done = subprocess.run(PY + [str(path)] + [str(a) for a in args], cwd=cwd, env=full, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=timeout)
-    return done.returncode, done.stdout.decode("utf-8", "replace")
+    out = done.stdout.decode("utf-8", "replace")
+    leave = TALKS.get((full.get("DSH_HOME"), full.get("DSH_SESSION_ID"))) if path.name == "dsh_consent.py" and args and args[0] in ("grant", "read", "ready", "done") else None
+    if leave:
+        leave(shlex.join(["python", "-I", "-X", "utf8", "adapters/deepseek/dsh_consent.py", *(str(a) for a in args)]), out, done.returncode != 0)
+    return done.returncode, out
 
 
 def expect(label, script, code, *args, says=(), lacks=(), cwd=None, env=None, timeout=TIMEOUT):
@@ -2828,7 +2836,19 @@ def talk(tmp, name="talk"):
               "fs.writeFileSync(process.argv[1],Buffer.concat(s.split('\\n').filter(x=>x).map(l=>"
               "z.zstdCompressSync(Buffer.from(l+'\\n'))))))")
 
+    told, ran = {}, []  # the rows of each conversation as they were written last; (how many rows came before it, the run)
+
+    def leave(line, out, failed):
+        ran.append((len(told[session][0]), {"type": "tool/ptc-dispatch", "time": int(time.time() * 1000), "data": {"subCallId": f"run-{len(ran)}", "name": "pwsh",
+                    "arguments": {"command": line}, "isError": failed, "content": [{"type": "text", "text": out}]}}))
+        rows, more = told[session]
+        say(rows, **more)
+    TALKS[str(home), session] = leave
+
     def say(rows, who=session, **more):
+        told[who] = list(rows), more
+        for at, row in reversed(ran if who == session else []):
+            rows = [*rows[:at], row, *rows[at:]]
         log = home / "sessions" / "--game--" / who / "session.v4.jsonl.zstd"
         log.parent.mkdir(parents=True, exist_ok=True)
         head = {"type": "session", "version": 4, "id": who, "cwd": str(project), "createdAt": 1700000000000,
@@ -3104,6 +3124,74 @@ def test_ki_372_dsh_a_look_uses_no_yes(tmp):
         os.environ.update(kept)
     require(found == [0, 2], f"mutant not caught: {found}")
     return "two looks and one push on one yes, not two; reset --hard and clean stay; 3 counter-examples, 1 mutant caught"
+
+
+def test_ki_586_dsh_a_changed_record_is_no_yes(tmp):
+    """6.1.0+ds.15 (base KI-586): a yes counts only as the run of dsh_consent.py in the DSH log recorded it. A lasting yes lets two pushes go and nobody is asked
+    again. Its record changed to another branch, or to one more branch, stops at dsh_guard.py and at git's push check, and the text sends the Director to
+    record the same message again, not to the user; that works. A record whose run is not in the log counts for nothing. Two mutants: a reader that shows no
+    runs, and a copy that loses the mark."""
+    project, env, _session, say = talk(tmp)
+    rows = [said(1, "topic 以後改好就推，不用問我")]
+    log = say(rows)
+    before = log.read_bytes()  # the conversation without the run that records
+    ask = ["--shell", "bash", "--cwd", project, "--command"]
+    record = ["grant", "--always", "--cwd", project, "--message", row_id(rows[0]), "--", "git", "push", "origin", "topic"]
+    require(call_main(load(HERE / "dsh_push_check.py", "dsh_push_check_586"), "install", "--repo", project)[0] == 0, "push check not installed")
+
+    def push(branch):
+        git(project, "checkout", "-q", branch)
+        git(project, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "more")
+        done = subprocess.run(["git", "-C", str(project), "push", "origin", branch], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=300, env={**os.environ, **env})
+        return done.returncode == 0, done.stdout + done.stderr
+    out = expect("recorded", "dsh_consent", 0, *record, env=env, says=["GRANTED", "紀錄印"])
+    mark = re.search(r"紀錄印 (\w+)", out)[1]
+    for number in (1, 2):
+        expect(f"look {number}", "dsh_guard", 0, *ask, "git push origin topic", env=env, says="NOTE")
+        went, text = push("topic")
+        require(went, f"lasting yes, push {number} was stopped: {tail(text)}")
+    book = next(p for p in (project / ".git" / "dw-consents").glob("*.json") if p.name != "judgements.json")
+    kept, after = book.read_text(encoding="utf-8"), log.read_bytes()
+    for label, names, branch in (("another branch", ["main"], "main"), ("one branch more", ["topic", "main"], "main")):
+        data = json.loads(kept)
+        data["grants"][0]["action"].update(names=names, text=f"git push origin {branch}")
+        write(book, json.dumps(data, ensure_ascii=False))
+        expect(f"changed: {label}", "dsh_guard", 2, *ask, f"git push origin {branch}", env=env, says=["G02", "重新記錄", "不用再問使用者"])
+        went, text = push(branch)
+        require(not went and "重新記錄" in text, f"changed: {label}: git's push check: {went} {tail(text)}")
+    write(book, kept)
+    log.write_bytes(before)
+    expect("its run is not in the log", "dsh_guard", 2, *ask, "git push origin topic", env=env, says=["重新記錄", "不用再問使用者"])
+    expect("recorded again, he is not asked", "dsh_consent", 0, *record, env=env, says="GRANTED")
+    expect("and it counts", "dsh_guard", 0, *ask, "git push origin topic", env=env, says="NOTE")
+    write(book, kept)
+    log.write_bytes(after)
+    kept_env = dict(os.environ)
+    os.environ.update(env)
+    try:
+        path = HERE / "dsh_consent.py"
+        source = path.read_text(encoding="utf-8")
+        for label, old, new in (("no runs", "    return base().parts(entry)\n", "    return []\n"),
+                                ("the mark is lost", "    if not asked and len(text) > OUTPUT_KEPT:", f"    text = text.replace({mark!r}, '***')\n    if not asked and len(text) > OUTPUT_KEPT:")):
+            require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_consent.py once")
+            guard = load(HERE / "dsh_guard.py", "dsh_guard_586")
+            os.environ["DW_DSH_CHAT_DIR"] = str(tmp / label.replace(" ", "_"))  # a copy of its own
+            real, reader = guard.hook_guard, load(path, "dsh_consent_586", source.replace(old, new))
+
+            def broken(real=real, reader=reader):
+                hook = real()
+                consent = hook.load_consent()
+                consent.platform_reader = lambda: reader
+                hook.load_consent = lambda: consent
+                return hook
+            guard.hook_guard = broken
+            code, out = call_main(guard, *ask, "git push origin topic")
+            require(code == 2, f"mutant {label} not caught: {code} {tail(out)}")
+    finally:
+        os.environ.clear()
+        os.environ.update(kept_env)
+    return "two pushes on one lasting yes; a changed record and one without its run stop, recorded again it runs; 2 mutants caught"
 
 
 def test_ki_348_dsh_a_line_from_a_long_output(tmp):
@@ -4549,7 +4637,8 @@ def main(argv=None):
                                test_c4v_dsh_variant_json_a2_a5_a7, test_c4s_dsh_block_rows_registered,
                                test_c4s_dsh_config_keys, test_c4s2_dsh_release_keys,
                                test_c4s2b_dsh_config_keys_from_base,
-                               test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_348_dsh_a_line_from_a_long_output,
+                               test_ki_372_dsh_whose_words, test_ki_372_dsh_copy_masks_what_is_new, test_ki_372_dsh_guard_consent, test_ki_372_dsh_a_look_uses_no_yes, test_ki_586_dsh_a_changed_record_is_no_yes,
+                               test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,

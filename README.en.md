@@ -874,7 +874,7 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 
 - **A model reads your yes.** Answer the way you talk, in Chinese, in English or with a question of your own. There are no keywords to learn.
 - **Records are text files.** You can open, compare and move them, and the AI of any company can read them.
-- **It stops only where it matters.** A program stops a push without your yes; for other big things the director asks first, and they are checked again when the work is closed.
+- **It stops only where it matters.** A program stops a push without your yes; for other big things the director asks first, and they are checked again when the work is closed. A push you agreed to for good is not asked about again. When the record of your yes does not match, the push stops and the director records your same words again, without asking you.
 - **One makes, another checks.** Work that matters gets a second pair of eyes before it reaches you. A wrong word is simply fixed, without a wait.
 - **It works together with the permissions of your platform.** The platform knows what a command looks like; DW remembers why you agreed and how far. You have both layers.
 - **Your data stays on your computer.** DW has no server of its own, so your code and conversations need not pass through a third party.
