@@ -365,6 +365,14 @@
       "expect": "dsh_guard.py hands the tool, the whole line, the folder and the conversation to consent.check, without which a yes for several repositories never counts",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_560_dsh_doctor_says_what_is_there",
+      "ki": "KI-560",
+      "added": "6.1.0",
+      "expect": "doctor.py names the check git runs before a push and offers nothing to connect, as DSH has no hook",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

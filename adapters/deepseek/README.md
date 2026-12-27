@@ -1,6 +1,6 @@
 # adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.0+ds.15）
 
-這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了四個基板檔，見根目錄 `VARIANT_SYNC.md`「沿用上游」）。
+這個資料夾是 dshdw 和基板 DIRECTOR-WORK 唯一的差別（另外改了七個基板檔，見根目錄 `VARIANT_SYNC.md`「沿用上游」）。
 裝到專案時放在 `<REPO>/DIRECTOR/adapters/deepseek/`，基板工具在 `<REPO>/DIRECTOR/tools/`：DSH 工具先找自己的資料夾，再找兩層上的 `tools/`。
 所有工具只用標準函式庫，Python 3.9 以上；最後一行是 `<名稱>: PASS|FAIL ...` 這類結論，exit 0 才算過，沒有結束碼（逾時、被殺、啟動失敗）一律當失敗。
 
@@ -100,7 +100,7 @@ DSH 官方有 hook 橋外掛 `@deepseek-ai/dsh-hooks-claude-code`（另有 Codex
 
 ## 沿用上游
 
-除了 `VARIANT_SYNC.md` 列的四個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
+除了 `VARIANT_SYNC.md` 列的七個覆寫，基板檔全部原樣沿用（`safety_gate.py`、`memory_size_check.py --chain`、`loop_guard.py`、`base_sync_check.py`、`readme_check.py`、`worktree.py`、`_common.py`、`hook_guard.py`、`stop_gate.py`、`lang_check.py`、`usage_line.py`、`round_check.py`、`doctor.py` 等）。DSH 工具呼叫基板那一份，不留第二份。
 `dsh_session.py` 的 `--worker-worktree`、`--cwd-check`、`--temp-env`、`--worktree-status` 只印 `MOVED: ... tools/worktree.py ...`，不做事。
 
 ## 拿掉（NOT_PORTED）

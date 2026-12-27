@@ -18,6 +18,18 @@
     ".gitignore": {
       "why": "the base lines unchanged and in order, plus two lines a DSH working copy needs (5.0.0 KI-124, review 300 P2-6): .memsearch/ (DSH's memory index) and _work/ (the variant's own trial scratch); re-reviewed against the 5.0.0 base v410-b3w 4144630, whose own lines now carry .DS_Store, Thumbs.db (C3L4 KI-257) and .dw_state/ (C3W), so the DSH part no longer repeats the two OS files",
       "base_sha256": "042397682873707dc866acea1580b246067c25d640f377a85e39eeb38848cbeb"
+    },
+    "tools/doctor.py": {
+      "why": "6.1.0 (KI-560), to be taken into the base: on a platform whose VARIANT.json says hook_files none, doctor said that 0 of 6 moments are connected and named options of setup_project_settings.py; it says what the platform has instead. One statement changed",
+      "base_sha256": "5632326db861f16d35e6695a73573f7634a5e7603ba2a6e9ca85ab2d7ce3a386"
+    },
+    "tools/selftests/test_b20_doctor.py": {
+      "why": "6.1.0 (KI-560), to be taken into the base: the group reads Claude Code's settings, so it asks doctor.py as Claude Code (AS_CLAUDE_CODE), and a check for a platform without hooks is added",
+      "base_sha256": "e0599fe5b4766c80199984e0c08b216a9b28aca9ed29328d2e5ccf2cacc3911c"
+    },
+    "tools/selftests/test_b20_consent.py": {
+      "why": "6.1.0 (KI-538), to be taken into the base: the mutant is asked with its own reading, not through this platform's consent_reader, as the other groups do (_READER); without it the check proved nothing here",
+      "base_sha256": "481e7d33212f189fbbe84d62a9b9bc64a93f151c27182e3a7b67a9be18364dc4"
     }
   },
   "not_ported": {},

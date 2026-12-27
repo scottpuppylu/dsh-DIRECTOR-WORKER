@@ -3180,7 +3180,7 @@ def test_ki_372_dsh_a_delete_stays_on_the_list_he_answered(tmp):
     expect("the folder", "dsh_guard", 0, *ask, "rm -r build", env=env, says="NOTE")
     expect("harmless, a file that is not there", "dsh_guard", 0, *ask, "echo 刪掉 build 了", env=env, says="OK", lacks="NOTE")
     write(project / "build" / "two.o", "x")
-    expect("something new in the folder", "dsh_guard", 2, *ask, "rm -r build", env=env, says=["G10", "還沒執行", "--trash build"])
+    expect("something new in the folder", "dsh_guard", 2, *ask, "rm -r build", env=env, says=["G10", "還沒執行", "delete_guard.py\" --trash "])  # the folder is a relative or a full name, by where the temporary folder is
     # the list came after the answer
     rows.append(told(3, "還有 keep.txt"))
     say(rows)
@@ -4401,6 +4401,30 @@ def test_ki_563_dsh_python_reads_a_key_file(tmp):
     return f"{len(reads)} ways to read one stopped, {len(runs)} lines beside them go, 1 mutant caught"
 
 
+def test_ki_560_dsh_doctor_says_what_is_there(tmp):
+    """6.1.0+ds.15 (base KI-560): DSH has no hook, and doctor.py said "0 of 6 moments connected" with options of a Claude Code tool to connect them. It names
+    the check that is there (git's, before a push). Mutant: doctor.py asks about the moments all the same."""
+    home = tmp / "shop" / "DIRECTOR"
+    write(home / "director_work.json", json.dumps({"schema_version": 1}))
+    git(home.parent, "init", "-q")
+
+    def told(path):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(path), "--repo", str(home.parent), "--director", str(home), "--home", str(tmp / "nobody"),
+                               "--variant-tools", str(BASE_TOOLS)], capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+        return [line for line in done.stdout.splitlines() if line.startswith("NOTE") and " hooks: " in line]
+    fine = lambda rows: len(rows) == 1 and "dsh_push_check.py" in rows[0] and "setup_project_settings" not in rows[0] and "個時機" not in rows[0]  # noqa: E731
+    rows = told(BASE_TOOLS / "doctor.py")
+    require(fine(rows), f"doctor.py: {rows}")
+    copy = tmp / "copy" / "tools"
+    shutil.copytree(BASE_TOOLS, copy, ignore=shutil.ignore_patterns("__pycache__", "selftest*"))
+    source, old = (copy / "doctor.py").read_text(encoding="utf-8"), "if platform and not layers else"
+    require(source.count(old) == 1, "mutant: the text is not in doctor.py once")
+    (copy / "doctor.py").write_text(source.replace(old, "if False else"), encoding="utf-8")
+    rows = told(copy / "doctor.py")
+    require(rows and not fine(rows), f"mutant not caught: {rows}")
+    return "the check git runs is named, nothing to connect, 1 mutant caught"
+
+
 def test_ki_535_dsh_the_whole_line_is_told(tmp):
     """6.1.0+ds.15 (base KI-535, KI-541): a yes for several repositories holds only when the base knows the tool, the whole line, the folder and the
     conversation. dsh_guard.py and git's push check hand all of it to consent.check. Mutant: the call without the line."""
@@ -4530,7 +4554,7 @@ def main(argv=None):
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
-                               test_ki_563_dsh_python_reads_a_key_file, test_ki_535_dsh_the_whole_line_is_told,
+                               test_ki_563_dsh_python_reads_a_key_file, test_ki_535_dsh_the_whole_line_is_told, test_ki_560_dsh_doctor_says_what_is_there,
                                test_ki_506_dsh_shown_files_are_not_shown_again, test_ki_507_dsh_a_release_takes_the_round_on_github,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,
                                test_ki_405_dsh_dispatch_check_reaches, test_ki_405_dsh_reader_says_why, test_ki_375_dsh_ledger_reads_the_newest_words]

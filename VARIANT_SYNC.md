@@ -33,6 +33,9 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
 | `VERSION` | 變體版號 `6.1.0+ds.15`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 | `.gitignore` | 基板的行照原順序不動（5.0.0 起基板已含 `.DS_Store`、`Thumbs.db`、`.dw_state/`），後面多擋 DSH 工作副本會產生的 `.memsearch/`、`_work/`（KI-124） |
+| `tools/doctor.py` | KI-560：沒有掛鉤的平台不印「幾個時機接了幾個」，改寫這個平台真的有的檢查；只改一句，等基板收進去就拿掉 |
+| `tools/selftests/test_b20_doctor.py` | KI-560：這一組讀的是 Claude Code 的設定，`doctor.py` 要當成 Claude Code 來問（其他組早就這樣做）；多一條沒有掛鉤的平台；等基板收進去就拿掉 |
+| `tools/selftests/test_b20_consent.py` | KI-538：弄壞的那一份要用它自己的讀法，不能繞去這個平台的 `consent_reader`（其他組早就這樣做），不然等於沒測；等基板收進去就拿掉 |
 
 ## 所屬系列
 
@@ -45,7 +48,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 ## 沿用上游（和基板逐位元組相同）
 
-覆寫 4 檔（`CHANGELOG.md`、`VERSION`、`.gitignore`、`START.md`）；其餘全部沿用，理由見 `adapters/deepseek/BASE_SYNC.json`；`.gitignore` 多擋 `.memsearch/`、`_work/`。
+覆寫 7 檔（`CHANGELOG.md`、`VERSION`、`.gitignore`、`START.md`、`tools/doctor.py` 和兩個測試檔）；其餘全部沿用，理由見 `adapters/deepseek/BASE_SYNC.json`；`.gitignore` 多擋 `.memsearch/`、`_work/`。
 
 ## 拿掉（NOT_PORTED）
 
