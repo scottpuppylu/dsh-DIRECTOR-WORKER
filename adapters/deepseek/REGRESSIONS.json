@@ -349,6 +349,22 @@
       "expect": "release_ds.py takes the newest finished round of the same commit when it ran the self-test on all machines and is green; no such round, a red one or no answer stops it with the way out; --tests-here runs it here",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_563_dsh_python_reads_a_key_file",
+      "ki": "KI-563",
+      "added": "6.1.0",
+      "expect": "dsh_guard.py answers exit 2 for Python code on the line that reads a credential file, in every mode, for both roles, in Bash, PowerShell and a here-document; code that only names one or reads another file goes",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_ki_535_dsh_the_whole_line_is_told",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "expect": "dsh_guard.py hands the tool, the whole line, the folder and the conversation to consent.check, without which a yes for several repositories never counts",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

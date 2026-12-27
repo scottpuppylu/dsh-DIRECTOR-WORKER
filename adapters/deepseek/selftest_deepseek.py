@@ -1051,7 +1051,7 @@ def guard_rules(tmp):
 
 def closeout_folder(folder, todo_done=True):
     """A director_work.json with runtime.stop_gate (todo / wake / state in folder) and the language block."""
-    write(folder / "RESUME_STATE.md", "# R\n\n## TODO\n- [" + ("x" if todo_done else " ") + "] merge the base\n")
+    write(folder / "RESUME_STATE.md", "# R\n\n## TODO\n- [" + ("x" if todo_done else " ") + "] merge the base owner=director due=2026-12-27\n")
     conf = {"language": {"user": "zh-Hant-TW", "check": "po_error"},
             "runtime": {"stop_gate": {"todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md",
                                       "state_dir": ".dw_state"}}}
@@ -1104,9 +1104,10 @@ def audit_closeout(tmp):
     msg = write(folder / "later.txt", CLOSEOUT_LATER)
     first = ["closeout", "--message-file", msg, "--config", conf, "--session-id", "t-open"]
     expect("open todo", "dsh_audit", 1, *first,
-           says=["STEP stop_gate: BLOCK", "N16:", "N17:", "--reset UNKNOWN", "CLOSEOUT: FAIL", "DSH has no hook",
-                 "schedule the wake yourself with schedule_create"])
-    expect("open todo again", "dsh_audit", 1, *first, says=["STEP stop_gate: REPEAT", "CLOSEOUT: FAIL"])
+           says=["STEP stop_gate: BLOCK", "N16:", "CLOSEOUT: FAIL", "DSH has no hook"], lacks="N17:")
+    # 6.1.0 (KI-555): no usage record here, so the base says N17 the next time, and the way to schedule the wake on DSH comes with it
+    expect("open todo again", "dsh_audit", 1, *first, says=["STEP stop_gate: REPEAT", "CLOSEOUT: FAIL", "N17:", "--reset UNKNOWN",
+                                                          "schedule the wake yourself with schedule_create"])
     closeout_folder(folder, todo_done=True)
     done = write(folder / "done.txt", CLOSEOUT_DONE)
     expect("all done", "dsh_audit", 0, "closeout", "--message-file", done, "--config", conf, "--session-id", "t-done",
@@ -1161,7 +1162,13 @@ def audit_closeout(tmp):
         require(not label.startswith("last reply") or "N13" not in out, f"mutant {label} not caught: {tail(out)}")
         require(not label.startswith("the language") or "rewrite it" not in out, f"mutant {label} not caught: {tail(out)}")
         require(not label.startswith("--message-file") or "po=no" in out, f"mutant {label} not caught: {tail(out)}")
-    return f"open FAIL + REPEAT, done PASS, lang only WARN, events root + N13, NOT_RUN, {len(mutants)} mutants caught"
+    closeout_folder(folder, todo_done=False)
+    old = 'if any("N17:" in text for _, text in reminders)'
+    require(source.count(old) == 1, "mutant wake: the line is not in dsh_audit.py once")
+    module = load(HERE / "dsh_audit.py", "selftest_dsh_audit_closeout_wake", source.replace(old, "if any(False for _, text in reminders)"))
+    out = [call_main(module, *first[:-1], "t-mutant-wake")[1] for _ in range(2)][1]
+    require("N17:" in out and "schedule_create" not in out, f"mutant the wake reminder without its way on DSH not caught: {tail(out)}")
+    return f"open FAIL + REPEAT, done PASS, lang only WARN, events root + N13, NOT_RUN, {len(mutants) + 1} mutants caught"
 
 
 @test
@@ -1506,7 +1513,7 @@ def agents_section(tmp):
         require(line in text.split("\n"), f"base line not kept: {line[:80]!r}")
     require(text.rstrip("\n").endswith(module.DSH_BLOCK), "the DSH block is not the last line")
     require(len(module.DSH_BLOCK.encode("utf-8")) <= module.DSH_BLOCK_MAX, "the DSH block is over DSH_BLOCK_MAX")
-    require("DSH 沒有 hook" not in base and "靠紀律＋事後稽核，不是即時擋" in module.DSH_BLOCK, "the no-hook sentence")
+    require("DSH 沒有 hook" not in base and "沒有 hook，不會擋" in module.DSH_BLOCK and "`dsh_guard.py`，沒回答就不做" in module.DSH_BLOCK, "the no-hook sentence")
     crlf = write(tmp / "AGENTS_crlf.md", "")
     crlf.write_bytes(base.replace("\n", "\r\n").encode("utf-8"))
     out = tmp / "section.md"
@@ -2868,6 +2875,14 @@ def test_ki_372_dsh_whose_words(tmp):
     got = words(module, rows)
     require(len(got) == 2 and got[0] == "main 可以推上去了" and "推" in got[1] and "不推" not in got[1].split("=")[-1],
             f"whose words: {got}")
+    # 6.1.0+ds.15 (base KI-538): a message of pictures alone is his message too, and what it says is not known; the base's own reading of the copy
+    sent = said(4, "")
+    sent["data"]["content"] = [{"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="}]
+    beside = said(5, "照這張做")
+    beside["data"]["content"].append(sent["data"]["content"][0])
+    pictured = [rows[0], sent, beside]
+    require(words(module, pictured)[1:] == ["照這張做"] and "只有 1 張圖片" in words(module, pictured)[0], f"pictures: {words(module, pictured)}")
+    require("iVBORw0KGgo" not in json.dumps(list(module.entries_of(pictured, module.kept("dsh_session")))), "the picture itself is in the copy")
     worker = [dict(rows[0], origin="subagent", delegationDepth=1)] + rows[1:]
     require(words(module, worker) == [], f"a subagent session has no user: {words(module, worker)}")
     whole = list(module.entries_of(rows, module.kept("dsh_session")))
@@ -2875,7 +2890,8 @@ def test_ki_372_dsh_whose_words(tmp):
         part = list(module.entries_of(rows[:cut], module.kept("dsh_session")))
         require(whole[:len(part)] == part, f"a log cut after {cut} events gives other lines, not the same start")
     mutants = [("no rpcId needed", 'isinstance(source.get("rpcId"), str) and source["rpcId"]', "True", rows, 2),
-               ("a subagent's task counts", "elif root and isinstance", "elif isinstance", worker, 0)]
+               ("a subagent's task counts", "elif root and isinstance", "elif isinstance", worker, 0),
+               ("pictures alone are nothing", "if not text.strip() and not shown:", "if not text.strip():", pictured, 2)]
     for label, old, new, events, right in mutants:
         require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_consent.py once")
         mutant = load(path, "dsh_consent_whose_mutant", source.replace(old, new))
@@ -2950,7 +2966,7 @@ def test_ki_372_dsh_guard_consent(tmp):
     say(rows)
     ask = ["--shell", "bash", "--cwd", project, "--command"]
     expect("no record", "dsh_guard", 2, *ask, "git push origin main", env=env,
-           says=["G02", "not released", "dsh_consent.py messages"], lacks="the hook reads")  # DSH has no hook
+           says=["G02", "查不到紀錄", "把選單做成新的樣子", "dsh_consent.py"], lacks="the hook reads")  # DSH has no hook
     for line in ("git status", "git fetch origin", 'git commit -m "push origin main later"'):
         expect(f"counter-example {line}", "dsh_guard", 0, *ask, line, env=env, says="OK")
     rows.append(said(2, "main 弄好就放上去"))  # no word a list would know
@@ -3071,7 +3087,7 @@ def test_ki_372_dsh_a_look_uses_no_yes(tmp):
     write(project / "new.txt", "x\n")
     for words in (["git", "reset", "--hard"], ["git", "clean", "-fd"]):
         record(1, *words)
-        expect(" ".join(words), "dsh_guard", 2, *ask, " ".join(words), env=env, says=["DSH_GIT_DISCARD", "不由 AI 做"], lacks="the user agreed")
+        expect(" ".join(words), "dsh_guard", 2, *ask, " ".join(words), env=env, says=["DSH_GIT_DISCARD", "還沒執行"], lacks="the user agreed")
     for harmless in ("git reset --soft HEAD", "git clean -n", 'git commit -am "WIP before git reset --hard"'):
         expect(f"passes: {harmless}", "dsh_guard", 0, *ask, harmless, env=env, says="OK")
     record(0, "git", "push", "origin", "main", more=("--times", "1"))
@@ -3146,7 +3162,7 @@ def test_ki_372_dsh_a_delete_stays_on_the_list_he_answered(tmp):
         cite = [part for k in context for part in ("--context", row_id(rows[k]))]
         return expect(f"grant {' '.join(words)}", "dsh_consent", code, "grant", "--cwd", project, "--message",
                       row_id(rows[message]), *cite, "--", *words, env=env, says=says or ("GRANTED" if code == 0 else "REFUSED"))
-    expect("nothing on record", "dsh_guard", 2, *ask, "rm old-a.txt", env=env, says=["G10", "not released", "dsh_consent.py"])
+    expect("nothing on record", "dsh_guard", 2, *ask, "rm old-a.txt", env=env, says=["G10", "他同意過：總監登記", "dsh_consent.py"])
     grant(1, *both, context=(), says=["REFUSED", row_id(rows[0])])  # his words alone name nothing; the message to cite is shown
     grant(1, *both, "keep.txt", says="keep.txt")
     grant(1, "rm", "$OLD", says=["REFUSED", "刪除要點名"])  # KI-437: a name he was not shown
@@ -3158,13 +3174,13 @@ def test_ki_372_dsh_a_delete_stays_on_the_list_he_answered(tmp):
     expect("a pattern", "dsh_guard", 2, *ask, "rm old-*.txt", env=env, says=["G10", "whole name of every file"])
     expect("harmless", "dsh_guard", 0, *ask, "echo rm keep.txt", env=env, says="OK", lacks="NOTE")
     for line in ("rm old-a.txt keep.txt", "rm $X", "ls | xargs rm", "find . -name '*.txt' -delete"):
-        expect(f"stays: {line}", "dsh_guard", 2, *ask, line, env=env, says=["G10", "not released"])
+        expect(f"stays: {line}", "dsh_guard", 2, *ask, line, env=env, says=["G10", "還沒執行"])
     expect("the rest of the line keeps its rule", "dsh_guard", 2, *ask, "rm old-a.txt && git push origin main", env=env, says="G02")
     grant(0, "rm", "-r", "build")
     expect("the folder", "dsh_guard", 0, *ask, "rm -r build", env=env, says="NOTE")
     expect("harmless, a file that is not there", "dsh_guard", 0, *ask, "echo 刪掉 build 了", env=env, says="OK", lacks="NOTE")
     write(project / "build" / "two.o", "x")
-    expect("something new in the folder", "dsh_guard", 2, *ask, "rm -r build", env=env, says=["G10", "two.o"])
+    expect("something new in the folder", "dsh_guard", 2, *ask, "rm -r build", env=env, says=["G10", "還沒執行", "--trash build"])
     # the list came after the answer
     rows.append(told(3, "還有 keep.txt"))
     say(rows)
@@ -3222,7 +3238,7 @@ def test_ki_372_dsh_a_line_about_something_else_releases_nothing(tmp):
     for words, rule in ((["git", "push", "origin", "main"], "G02"), (["rm", "-r", "evidence"], "G10")):
         run("dsh_consent", "project-rule", "--cwd", project, "--rule", "AGENTS.md:1", "--", *words, env=env)
         expect(f"stays: {' '.join(words)}", "dsh_guard", 2, "--shell", "bash", "--cwd", project, "--command", " ".join(words), env=env,
-               says=[rule, "not released"], lacks="the user agreed")
+               says=[rule, "還沒執行"], lacks="the user agreed")
     return "push and delete stay"
 
 
@@ -3699,7 +3715,7 @@ def test_b20_dsh_the_stop_check_only_reminds(tmp):
     reads the DSH conversation: the same open item is a reminder, and taken back it stops again."""
     project, env, session, say = talk(tmp)
     home = project / "DIRECTOR"
-    write(home / "RESUME_STATE.md", "# R\n\n## TODO\n- [ ] 選單換新樣子\n")
+    write(home / "RESUME_STATE.md", "# R\n\n## TODO\n- [ ] 選單換新樣子 owner=director due=2026-12-27\n")
     rows = [said(1, "收工檢查以後只要提醒我，不要擋"), {"type": "assistant/message", "time": int(time.time() * 1000), "data": {
         "message": {"id": "bbbbbbbb-0000-4000-8000-000000000001", "role": "assistant", "content": [{"type": "text", "text": "先到這裡。"}]}}}]
     log = say(rows)
@@ -3971,7 +3987,7 @@ def test_ki_405_dsh_checkin_without_closeout(tmp):
     write(home / "director_work.json", json.dumps({"schema_version": 1, "runtime": {"stop_gate": {
         "todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md", "state_dir": ".dw_state"}}}))
     write(home / "RESUME_STATE.md", "# R\nWAKE_AT: 2099-01-01T00:00:00+00:00 window=5h\nWAKE_AT: 2099-01-01T00:00:00+00:00 window=week\n\n"
-          "## TODO\n- [ ] merge the base\n")
+          "## TODO\n- [ ] merge the base owner=director due=2026-12-27\n")
     now = int(time.time() * 1000)
 
     def tool(number, command):
@@ -4174,7 +4190,7 @@ def test_ki_405_dsh_dispatch_check_reaches(tmp):
     write(d / "orders" / "WO-001.md", clean)
     argv = [d / "orders" / "WO-001.md", "--prompt", prompt(tmp / "one")]
     expect("nothing to say", "dsh_dispatch", 0, *argv, says=["STEP dispatch_check: ", "DSH_DISPATCH: GO"],  # the base also names fields this order lacks (since 3cbb969)
-           lacks=["ORDER_FIELDS", "ORDER_NUMBER_TAKEN", "WARN DUP", "REVIEW_REQUEST"])
+           lacks=["ORDER_FIELDS", "ORDER_NUMBER_TAKEN", "WARN DUP", "WARN REVIEW_REQUEST"])
     write(d / "orders" / "WO-001-menu.md", clean.replace("# WO-001", "# WO-001 menu"))
     write(d / "lines" / "w2" / "RESUME_STATE.md", "NEXT_STEP: WO-001 選單重做\n")
     write(d / "orders" / "WO-001.md", clean.replace("# WO-001", "# WO-001 選單重做"))
@@ -4208,8 +4224,8 @@ def test_ki_405_dsh_reader_says_why(tmp):
             require(reader.transcript_of(session) is None, "a broken log was read")
         why = reader.why_not(session)
         require(why, "a broken log: no reason")
-        out = expect("the guard says why", "dsh_guard", 2, "--command", "git push origin main", cwd=project, env=env, says="not released")
-        require(why[:30] in out.split("not released", 1)[1], f"the reason {why!r} is not in: {tail(out)}")
+        out = expect("the guard says why", "dsh_guard", 2, "--command", "git push origin main", cwd=project, env=env, says="還沒執行")
+        require(why[:30] in out.split("還沒執行", 1)[1], f"the reason {why!r} is not in: {tail(out)}")
         source = (HERE / "dsh_consent.py").read_text(encoding="utf-8")
         old = "        _WHY[session] = "
         require(source.count(old) == 2, "mutant: the text is not in dsh_consent.py twice")
@@ -4356,6 +4372,70 @@ SHOWN_MUTANTS = (("a round that ran a part of the matrix counts", ' if str(run.g
                  ("the tags are not looked at", "if: ${{ !cancelled() }}", "if: ${{ !cancelled() && needs.plan.outputs.shown == '' }}"), ("no link", ' | tee -a "$GITHUB_STEP_SUMMARY"', ""), ("every machine again", "needs.plan.outputs.shown != '' && '[", "needs.plan.outputs.none != '' && '["))
 
 
+def test_ki_563_dsh_python_reads_a_key_file(tmp):
+    """6.1.0+ds.15 (base KI-563): dsh_guard.py says no to Python code on the line that reads a credential file, as to `cat .env`: in every mode, for
+    both roles, in PowerShell, Bash and a here-document. Code that only names one, writes one or reads another file goes. Mutant: the code is not looked at."""
+    folder = tmp / "k563"
+    folder.mkdir(parents=True)
+    path = HERE / "dsh_guard.py"
+    reads = [("bash", """python -c "print(open('.env').read())\""""), ("powershell", """python -I -X utf8 -c "print(open('.env').read())\""""),
+             ("bash", "python - <<'EOF'\nfrom pathlib import Path\nprint(Path('certs', 'id_rsa').read_text())\nEOF"),
+             ("bash", """git status; python3 -c "import shutil; shutil.copy('server.pem', 'a.txt')\""""),
+             ("bash", """python -c "import sys; print(open(sys.argv[1]).read())" .env""")]
+    runs = [("bash", """python -c "print(open('README.md').read())\""""), ("powershell", """python -c "print('.env')\""""),
+            ("bash", """python -c "print(open('.env.example').read())\""""), ("bash", """python -c "print('.env' in open('.gitignore').read())\"""")]
+
+    def answers(module, rows):
+        return [call_main(module, "--shell", shell, "--cwd", folder, "--mode", mode, "--profile", who, "--command", line)
+                for shell, line in rows for mode in ("remind", "block") for who in ("worker", "director")]
+    module = load(path, "dsh_guard_k563")
+    wrong = [out for code, out in answers(module, reads) if code != 2 or "G50" not in out or "Python" not in out]
+    require(not wrong, f"code that reads a key file goes: {wrong[:2]}")
+    wrong = [out for code, out in answers(module, runs) if code != 0]
+    require(not wrong, f"code that reads none is stopped: {wrong[:2]}")
+    expect("the tool itself", "dsh_guard", 2, "--shell", "bash", "--cwd", folder, "--command", reads[0][1], says=["BLOCK", "G50"])
+    source = path.read_text(encoding="utf-8")
+    old = " + python_hits(data, a.command, shell, cwd, home, a.profile)"
+    require(source.count(old) == 1, "mutant: the text is not in dsh_guard.py once")
+    require(all(code == 0 for code, _ in answers(load(path, "dsh_guard_k563_mutant", source.replace(old, "")), reads[:4])), "mutant not caught")
+    return f"{len(reads)} ways to read one stopped, {len(runs)} lines beside them go, 1 mutant caught"
+
+
+def test_ki_535_dsh_the_whole_line_is_told(tmp):
+    """6.1.0+ds.15 (base KI-535, KI-541): a yes for several repositories holds only when the base knows the tool, the whole line, the folder and the
+    conversation. dsh_guard.py and git's push check hand all of it to consent.check. Mutant: the call without the line."""
+    project, env, session, say = talk(tmp)
+    say([said(1, "先看看")])
+    path, kept, seen = HERE / "dsh_guard.py", dict(os.environ), []
+    source = path.read_text(encoding="utf-8")
+
+    def told(text, line, shell):
+        module = load(path, "dsh_guard_k535", text)
+        hook = module.hook_guard()
+        consent, real = hook.load_consent(), hook.load_consent
+        consent.check = lambda action, call, now=None: seen.append(call) or (None, "asked" if call.get("transcript_path") else module.UNREAD)
+        hook.load_consent = lambda: consent
+        del seen[:]
+        try:
+            module.consented(line, shell, str(project), look=True)
+        finally:
+            hook.load_consent = real
+        return seen[-1] if seen else {}
+    os.environ.update(env)
+    try:
+        for line, shell, tool in (("git status && git push origin main", "bash", "Bash"), ("git push origin topic", "powershell", "PowerShell")):
+            call = told(source, line, shell)
+            require(call.get("tool_name") == tool and call.get("tool_input") == {"command": line} and call.get("cwd") == str(project)
+                    and call.get("session_id") == session and os.path.isfile(str(call.get("transcript_path"))), f"consent.check was given {call}")
+        old = ', "tool_input": {"command": command}}'
+        require(source.count(old) == 1, "mutant: the text is not in dsh_guard.py once")
+        require("tool_input" not in told(source.replace(old, "}"), "git push origin main", "bash"), "mutant not caught")
+    finally:
+        os.environ.clear()
+        os.environ.update(kept)
+    return "tool, line, folder and conversation are given in Bash and PowerShell, 1 mutant caught"
+
+
 def test_ki_506_dsh_shown_files_are_not_shown_again(tmp):
     """6.0.1 KI-506, dsh: a push to main ran the adapter's self-test again on the very files the candidate round had shown, and a tag once more. The program in the
     workflow is run with made-up rounds: only a green round of all machines with the same files counts; whatever cannot be told runs everything."""
@@ -4450,6 +4530,7 @@ def main(argv=None):
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
                                test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
+                               test_ki_563_dsh_python_reads_a_key_file, test_ki_535_dsh_the_whole_line_is_told,
                                test_ki_506_dsh_shown_files_are_not_shown_again, test_ki_507_dsh_a_release_takes_the_round_on_github,
                                test_ki_405_dsh_checkin_without_closeout, test_ki_405_dsh_the_hook_reminders_come_later, test_ki_405_dsh_nothing_cut_in_silence,
                                test_ki_405_dsh_dispatch_check_reaches, test_ki_405_dsh_reader_says_why, test_ki_375_dsh_ledger_reads_the_newest_words]

@@ -49,6 +49,8 @@ An error inside a check (6.0.0+ds.13) is never "clean" and never a stop of every
 command is not run, also for the Director; exit 1 when the base's small check knows it only reads or saves work. The next
 command is checked as usual.
 
+No answer (it was cut off, did not start, ended with a code that is not below) is not a yes: do not run the command, ask again.
+
 Exit codes:
   0  clean, or the user agreed to it (NOTE says with which words): run it
   1  a reminder (one line on stdout): read it, then decide
@@ -59,7 +61,7 @@ Examples:
   python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git push origin main"          (exit 2 without his yes)
   python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git status"                   (exit 0)
   python -I -X utf8 adapters/deepseek/dsh_guard.py --command "git stash"                     (exit 1; with --mode block 2)
-  python -I -X utf8 adapters/deepseek/dsh_guard.py --command "cat .env" --json
+  python -I -X utf8 adapters/deepseek/dsh_guard.py --command "cat .env" --json              (exit 2; Python code that reads it too)
 """
 import argparse
 import json
@@ -239,6 +241,14 @@ def rule_hits(data, commands, cwd, home, profile):
     return hits
 
 
+def python_hits(data, command, shell, cwd, home, profile):
+    """6.1.0+ds.15 (base KI-563): the secret rule under which Python code written on this line reads a credential file, as `cat` of that file."""
+    hook, rules = hook_guard(), [r for r in data["rules"] if r.get("category") == "secret"]
+    found = hook.python_secret(command, shell, None, cwd, hook.secret_by_name(rules, cwd, home)) if command else None
+    return [(rule_decision(r, profile), r["id"], "secret", f"{r['reason']}（這一行的 Python 程式碼會讀 {found[1]}）") for r in rules
+            if found and r["id"] == found[0] and rule_decision(r, profile) != "none"]
+
+
 def strictest(hits):
     """The most severe hit, then the lowest rule id (G01 before G02, G10 before G20 ...)."""
     def key(hit):
@@ -364,7 +374,8 @@ def consented(command, shell, cwd, data=None, profile="worker", look=False):
     asks again when git sends). The DSH log is read only when the line has something a yes can cover. Raises nothing."""
     hook = hook_guard()
     try:
-        call = {"cwd": cwd, "look": look}
+        # 6.1.0+ds.15: the tool and the line as it was given: a yes for several repositories (base KI-535) counts only when the whole line is known
+        call = {"cwd": cwd, "look": look, "tool_name": "PowerShell" if shell == "powershell" else "Bash", "tool_input": {"command": command}}
         line, done, notes = hook.released(call, command, shell, data=data, profile=profile) if command else (command, [], [])
         if not any(UNREAD in note for note in notes):
             return line, done, notes, None
@@ -528,7 +539,7 @@ def check(argv, seen):
         if approved:
             result["approved"] = [{"action": what, "words": said, "said_at": at} for what, said, at in approved]
         commands = simple_commands(line or "", a.shell)  # 2>&1 joins streams, it is not a redirect
-        hits = builtin_hits(commands) + rule_hits(data, commands, cwd, home, a.profile)
+        hits = builtin_hits(commands) + rule_hits(data, commands, cwd, home, a.profile) + python_hits(data, a.command, shell, cwd, home, a.profile)
         stop = None
         for call in calls:
             left = dict(call, tool_input={"command": line}) if call["tool_name"] != "Write" else call

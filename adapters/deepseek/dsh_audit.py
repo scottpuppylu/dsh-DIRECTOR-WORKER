@@ -1575,6 +1575,8 @@ def stop_verdict(code, lines, err):
                 return "REPEAT", why
             if state != "BLOCK":
                 return state, why
+    if code == 0 and not err.strip() and not any(map(str.strip, lines)):  # base 6.1.0: nothing to say, nothing printed
+        return "PASS", "nothing to say"
     return "INVALID", f"stop_gate.py exit {code}, no verdict: {(err or ' '.join(lines))[-300:]}"
 
 
@@ -1904,6 +1906,8 @@ def closeout(args, checkin=False):
         nexts.append(CLOSEOUT_NEXT["consent"])
     reminders, given = ([], lambda sources: None) if target["worker"] else \
         box_texts(args.config, target["session_id"], stop_why + "\n" + "\n".join(lines_of_stop), call if po else None)
+    if any("N17:" in text for _, text in reminders) and CLOSEOUT_NEXT["N17"] not in nexts:  # 6.1.0 (KI-555): no usage record: the base says N17 later
+        nexts.append(CLOSEOUT_NEXT["N17"])
     if not copy:
         guard_lines = ["NOT_CHECKED closeout: 這次沒有對話紀錄可讀，沒有查使用者後來說的話、也沒有拿實際輸出核對；"
                        "加 --session <這個對話的編號>"] + guard_lines

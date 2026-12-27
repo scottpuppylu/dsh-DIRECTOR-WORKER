@@ -1,13 +1,61 @@
 {
  "schema": "dw-kept/1",
- "about": "6.0.1+ds.14: where each thing 6.0.0+ds.13 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.0+ds.13",
- "from": "6.0.0+ds.13",
+ "about": "6.1.0+ds.15: where each thing 6.0.1+ds.14 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.1+ds.14",
+ "from": "6.0.1+ds.14",
  "rows": [
   {
    "kind": "section",
-   "name": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.0.0+ds.13）",
+   "name": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.0.1+ds.14）",
    "now": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.0+ds.15）",
    "because": "版號換了，每次發版都會換"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#dsh-DIRECTOR-WORKER：DIRECTOR-WORK 的 DeepSeek Harness 版",
+   "now": "README.md#選哪一個版本",
+   "because": "KI-527：README 改成給人看的頁面，標題換成產品名稱；這是哪一版寫在選版本的表"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#在 DSH 上（和 BOOTSTRAP 不同的地方）",
+   "now": "START.md#在 DSH 上（和 BOOTSTRAP 不同的地方）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#安裝",
+   "now": "START.md#2. 讀什麼、做什麼",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#拿掉（NOT_PORTED）",
+   "now": "VARIANT_SYNC.md#拿掉（NOT_PORTED）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#新增（只有這個變體有）",
+   "now": "VARIANT_SYNC.md#新增（只有這個變體有）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#沿用上游",
+   "now": "VARIANT_SYNC.md#沿用上游（和基板逐位元組相同）",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在"
+  },
+  {
+   "kind": "section",
+   "name": "README.md#致謝（Credits）",
+   "now": "README.md#現在就開始",
+   "because": "KI-527：README 改成給人看的頁面，給 AI 讀的和維護用的節搬走；內容還在（授權和致謝寫在頁尾）"
+  },
+  {
+   "kind": "section",
+   "name": "VARIANT_SYNC.md#從別的變體借的做法",
+   "now": "VARIANT_SYNC.md#跨變體借用",
+   "because": "KI-527：原本只寫一句「看 README」，現在直接寫在這一節"
   }
  ]
 }

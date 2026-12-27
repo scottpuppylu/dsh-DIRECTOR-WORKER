@@ -23,7 +23,7 @@ needed none (<session id>.mask says which copy and which secret_mask.py that was
 The Director's command (the same as tools/consent.py, with the conversation found by itself):
   python -I -X utf8 adapters/deepseek/dsh_consent.py messages [--last N]
   python -I -X utf8 adapters/deepseek/dsh_consent.py grant --message ID [--context ID ...] [--list FILE] -- git push origin main
-  python -I -X utf8 adapters/deepseek/dsh_consent.py read --upto ID --verdict 仍有效|改了|取消
+  python -I -X utf8 adapters/deepseek/dsh_consent.py read --upto ID --verdict 沒收回|不同意|不確定
   python -I -X utf8 adapters/deepseek/dsh_consent.py done GRANT-ID | status
 The conversation is --session ID, else the one this shell belongs to (DSH_SESSION_ID, which DSH sets, else DW_SESSION_ID), else the root
 session of this project whose log was written last. A wrong guess gives nothing away: a message id that is not in that conversation is refused.
@@ -169,13 +169,16 @@ def entries_of(events, dsh):
         if kind == "user/message":
             source = data.get("source") if isinstance(data.get("source"), dict) else {}
             text = text_of(data["content"] if "content" in data else (data.get("message") or {}).get("content"))
-            if not text.strip():
+            parts = data["content"] if "content" in data else (data.get("message") or {}).get("content")
+            shown = [{"type": "image"} for part in parts if isinstance(part, dict) and "image" in str(part.get("type"))] if isinstance(parts, list) else []
+            if not text.strip() and not shown:
                 continue
             if source.get("kind") != "user":  # a plug-in, a reminder, a settled subagent
                 yield {"type": "system", "uuid": ident(data.get("id")), **when, "message": {"role": "system", "content": text}}
             elif root and isinstance(source.get("rpcId"), str) and source["rpcId"]:
+                # 6.1.0+ds.15 (base KI-538): that he sent pictures, not the pictures; the base then says that somebody has to look at them
                 yield {"type": "user", "uuid": ident(data.get("id")), **when, "origin": {"kind": "human"},
-                       "message": {"role": "user", "content": text}}
+                       "message": {"role": "user", "content": [*([{"type": "text", "text": text}] if text.strip() else []), *shown] if shown else text}}
             else:  # a task for a subagent, or a session a program drives
                 yield {"type": "user", "uuid": ident(data.get("id")), **when, "isMeta": True, "origin": {"kind": "program"},
                        "message": {"role": "user", "content": text}}
