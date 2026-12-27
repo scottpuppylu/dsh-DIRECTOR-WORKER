@@ -32,6 +32,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 | `START.md` | 給 AI 讀的入口：第 1 節選版本和基板一字不差，第 2 節是 DeepSeek Harness 的讀法和安裝，檔案地圖多一列平台說明 |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
 | `VERSION` | 變體版號 `6.1.0+ds.15`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `.gitleaksignore` | 多六行：dsh 提交 48dd25b、69e24ba 裡測試用的假值，掃整段歷史才看得到（一行認一個提交，這兩個提交只有 dsh 有） |
 | `.gitignore` | 基板的行照原順序不動（5.0.0 起基板已含 `.DS_Store`、`Thumbs.db`、`.dw_state/`），後面多擋 DSH 工作副本會產生的 `.memsearch/`、`_work/`（KI-124） |
 
 ## 所屬系列
@@ -45,7 +46,7 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 
 ## 沿用上游（和基板逐位元組相同）
 
-覆寫 4 檔（`CHANGELOG.md`、`VERSION`、`.gitignore`、`START.md`）；其餘全部沿用，理由見 `adapters/deepseek/BASE_SYNC.json`；`.gitignore` 多擋 `.memsearch/`、`_work/`。
+覆寫 5 檔（`CHANGELOG.md`、`VERSION`、`.gitleaksignore`、`.gitignore`、`START.md`）；其餘全部沿用，理由見 `adapters/deepseek/BASE_SYNC.json`；`.gitignore` 多擋 `.memsearch/`、`_work/`。
 
 ## 拿掉（NOT_PORTED）
 

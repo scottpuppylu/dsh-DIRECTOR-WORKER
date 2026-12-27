@@ -15,6 +15,10 @@
       "why": "the variant version 6.1.0+ds.15 (base 4.0.0 B8a form +<label>.<n>; the serial continues from 4.0.0+ds.9 and 3.0.0-ds.8, PO 2026-11-28); the base version is in BASE_VERSION",
       "base_sha256": "0fd114b03452dc32b26bcb9f1094cb19bf4e3a477cd04cfe91f4a87e19fac5c1"
     },
+    ".gitleaksignore": {
+      "why": "six lines more: made-up values of tools/selftest.py in the dsh commits 48dd25b and 69e24ba, seen when a scan reads the whole history; a line names a commit, and these commits are only in dsh",
+      "base_sha256": "e50da19369b4fe6b6668b3aacb1f9ed92e98fddf040355ecc126aa2a72f0af0f"
+    },
     ".gitignore": {
       "why": "the base lines unchanged and in order, plus two lines a DSH working copy needs (5.0.0 KI-124, review 300 P2-6): .memsearch/ (DSH's memory index) and _work/ (the variant's own trial scratch); re-reviewed against the 5.0.0 base v410-b3w 4144630, whose own lines now carry .DS_Store, Thumbs.db (C3L4 KI-257) and .dw_state/ (C3W), so the DSH part no longer repeats the two OS files",
       "base_sha256": "042397682873707dc866acea1580b246067c25d640f377a85e39eeb38848cbeb"
