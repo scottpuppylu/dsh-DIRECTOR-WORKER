@@ -359,6 +359,14 @@
       "suite": "adapters/deepseek/selftest_deepseek.py"
     },
     {
+      "name": "test_ki_559_dsh_what_was_not_printed_was_not_given",
+      "ki": "KI-559",
+      "added": "6.1.0",
+      "expect": "dsh_audit.py closeout and checkin print every line the base gives for the calls since the last look, the list of what is there already whole and once; what was not printed is not noted as given and comes again; a new script is known by what DSH's write says or by its first commit; H-355, H-400 and H-455 are looked up for the moment of the call",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
       "name": "test_ki_563_dsh_python_reads_a_key_file",
       "ki": "KI-563",
       "added": "6.1.0",

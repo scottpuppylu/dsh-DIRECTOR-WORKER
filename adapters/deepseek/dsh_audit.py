@@ -149,7 +149,9 @@ import pathlib
 import re
 import shlex
 import sys
+import tempfile
 import time
+import types
 
 
 def tool_file(name):
@@ -1707,14 +1709,119 @@ WORK_CALLS = 400  # the newest calls of the work since the last look: more would
 WORK_FILE = "dsh_work.json"  # up to which call each conversation was looked at
 
 
-def work_reminders(copy, home, session):
+SAID_BOOKS = ("said_lines.json", "hints_seen.json", "rule_hints_rounds.json", "own_edits.json")  # where the base notes what a conversation was told
+
+
+class Said:
+    """6.1.0+ds.15 (KI-559): what the base notes as said while it looks. A hook's words reach the model; here they are only on their way, and a list
+    was noted as given that nobody printed. So: back() after the checks puts the notes of this conversation as they were, and the
+    function it gives, called once everything was printed, puts them in place. Not called: the next look says it all again."""
+
+    def __init__(self, config, home, session):
+        runtime, self.session = load_local("_runtime"), session or "-"
+        folders = [runtime.state_home(home), home / ".dw_state"] if home else []
+        try:
+            settings, base = load_local("hook_guard").load_runtime().load_runtime(config)
+            folders += [runtime.at(base, settings["stop_gate"]["state_dir"]), runtime.state_home(base)]
+        except (ValueError, OSError, KeyError):  # the checks say that the settings cannot be read
+            pass
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", self.session)[:80]
+        self.files = list(dict.fromkeys(pathlib.Path(folder).resolve() / name for folder in folders for name in (*SAID_BOOKS, f"stop_gate-{safe}.json")))
+        self.before = {path: self.mine(path)[1] for path in self.files}
+
+    def mine(self, path):
+        """(all PATH holds, {the place of an entry: the entry} of this conversation)."""
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        rows = {(key,): value for key, value in data.items() if key != "talks"}
+        rows.update({("talks", key): value for key, value in (data.get("talks") or {}).items()})
+        return data, {place: value for place, value in rows.items() if path.name.startswith("stop_gate-") or place == ("log",)
+                      or place[-1] == self.session or place[-1].startswith((self.session + ":", self.session + " "))}
+
+    def put(self, wanted):
+        for path, rows in wanted.items():
+            data, now = self.mine(path)
+            if now == rows:
+                continue
+            for place in now:
+                (data["talks"] if len(place) > 1 else data).pop(place[-1])
+            for place, value in rows.items():
+                (data.setdefault("talks", {}) if len(place) > 1 else data)[place[-1]] = value
+            load_local("_common").write_json_atomic(path, data)
+
+    def back(self):
+        after = {path: self.mine(path)[1] for path in self.files}
+        self.put(self.before)
+        return lambda: self.put(after)
+
+
+def as_it_was(rules, call):
+    """The base asks before a call whether the script it writes is there already; here the call is over and it always is. CALL, kept up to date
+    by the loop: {"tool", "output", "at"}. A write says what it did; a command's file is new when git had it in no commit before."""
+    load = rules._load
+
+    def born(path):
+        word = re.search(r"(?m)^(Created|Updated) file\r?$", str(call["output"]))
+        if call["tool"] in ("Edit", "MultiEdit") or call["tool"] == "Write" and word:
+            return bool(word) and word[1] == "Created"
+        first = rules.quietly(rules.git_out, path.parent, "log", "--diff-filter=A", "--format=%ct", "--", path.name, instead="").split()
+        return not first or bool(call["at"]) and int(first[-1]) > call["at"].timestamp() - 600  # committed by the same command, or just before
+
+    class Then(type(pathlib.Path())):
+        def exists(self, **given):
+            return super().exists(**given) and not born(self)
+
+    def loaded(name):
+        module = load(name)
+        if name == "have_it":
+            look, real = module.new_things, module.pathlib
+
+            def new_things(*args, **given):
+                module.pathlib = types.SimpleNamespace(**{**vars(real), "Path": Then})
+                try:
+                    return look(*args, **given)
+                finally:
+                    module.pathlib = real
+            module.new_things = new_things
+        return module
+    rules._load = loaded
+
+
+def at_the_call(rules, call, copy):
+    """H-355 and H-400 look at what was said just before the call, which is the end of the conversation while a hook runs. Here the end is the
+    reply, so the text that stood before each call (CALL["before"]) is what they get, and nothing where nothing was said. H-455 looks for the files
+    a call changed a moment ago: here since the call, and for a command within ten minutes, for somebody else may have changed them later."""
+    language, dates, touched = rules.middle_language, rules.date_line, rules.touched
+
+    def middle(payload, *rest):
+        if not call["before"]:
+            return []
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "said.jsonl"
+            path.write_text(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": call["before"]}]}}), encoding="utf-8")
+            return language({**payload, "transcript_path": str(path)}, *rest)
+
+    def changed(given, command, cwd, _took):
+        at = call["at"].timestamp()
+        files, since = touched(given, command, cwd, (time.time() - at) * 1000)
+        return [path for path in files if not command or path.stat().st_mtime < at + 600], since
+    rules.middle_language, rules.touched = middle, changed
+    rules.date_line = lambda text, payload, *rest: dates(call["before"], {**payload, "transcript_path": copy}, *rest) if call["before"] else []
+
+
+def work_reminders(copy, home, session, compacted=0, opening=False):
     """6.0.0+ds.13 (KI-405, KI-426): ([line], done). What the base says before and after a tool call through a hook: DSH has none, so the calls
     of this conversation since the last look are put before the same base functions (rule_hints, poll_hint, inject_scan), with the time each
-    was made. A reminder comes late, stops nothing, and is marked as given by done() once printed. ([], None) when nothing can be read."""
+    was made. A reminder comes late, stops nothing, and is marked as given by done() once printed. ([], None) when nothing can be read.
+    6.1.0+ds.15 (KI-559): every line the base gives, not only what it left to be marked. COMPACTED: when the conversation was last compacted (ms).
+    OPENING (checkin): what he said before about his newest message (H-343, H-544), as long as nothing was written or handed out for it."""
     if not (copy and home):
         return [], None
     try:
-        rules, poll, scan = (load_local(name) for name in ("rule_hints", "poll_hint", "inject_scan"))
+        rules, poll, scan, hints = (load_local(name) for name in ("rule_hints", "poll_hint", "inject_scan", "hints"))
         state = load_local("_runtime").state_home(home)
         path = home / ".dw_state" / WORK_FILE
         try:
@@ -1722,17 +1829,22 @@ def work_reminders(copy, home, session):
         except (OSError, ValueError):
             book = {}
         book = book if isinstance(book, dict) else {}
-        calls, spoken, start = [], [], 0
+        calls, spoken, start, asked_for, before = [], [], 0, "", ""
         with open(copy, encoding="utf-8") as lines:
             for line in lines:
                 row = json.loads(line)
                 parts = (row.get("message") or {}).get("content")
                 if (row.get("origin") or {}).get("kind") == "human":
                     spoken.append(row["timestamp"])
-                    start = len(calls)
+                    start, before = len(calls), ""
+                    said = parts if isinstance(parts, str) else "\n".join(part["text"] for part in parts or [] if part.get("type") == "text")
+                    asked_for = said if said.strip() else asked_for
                 for part in parts if isinstance(parts, list) else []:
-                    if part.get("type") == "tool_use":
-                        calls.append([row["uuid"], row["timestamp"], row.get("cwd"), part, ""])
+                    if part.get("type") == "text" and row.get("type") == "assistant":
+                        before = part["text"]
+                    elif part.get("type") == "tool_use":
+                        calls.append([row["uuid"], row["timestamp"], row.get("cwd"), part, "", before])
+                        before = ""
                     elif part.get("type") == "tool_result" and calls:
                         found = next((call for call in reversed(calls[-50:]) if call[3].get("id") == part.get("tool_use_id")), None)
                         if found:
@@ -1740,19 +1852,31 @@ def work_reminders(copy, home, session):
         seen = next((n + 1 for n in range(len(calls) - 1, -1, -1) if calls[n][0] == book.get(session)), None)
         todo = calls[start if seen is None else seen:][-WORK_CALLS:]
         given, texts, looks = [], [], {}
-        times = [datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() for at in spoken if at]
-        for number, (_, at, cwd, part, output) in enumerate(todo, 1):
-            now = datetime.datetime.fromisoformat(at.replace("Z", "+00:00")) if at else None
+        moment = lambda at: datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))  # noqa: E731
+        times = [moment(at).timestamp() for at in spoken if at]
+        if seen and todo and calls[seen - 1][1] and compacted / 1000 > moment(calls[seen - 1][1]).timestamp():
+            rules.said_anew(state, session)  # a hook does it when a compaction ends
+        if opening and asked_for and not any(rules.WRITE_TOOLS.match(call[3]["name"]) or call[3]["name"] in rules.agent_tools() for call in calls[start:]):
+            texts += rules.at_prompt({"prompt": asked_for, "session_id": session}, home, state)
+        here, notes = {}, rules.waiting_notes
+        as_it_was(rules, here)
+        rules.waiting_notes = lambda *args: notes(*args) and []  # what waits in the project's box is printed from the box (box_texts)
+        at_the_call(rules, here, copy)
+        for number, (_, at, cwd, part, output, before) in enumerate(todo, 1):
+            now = moment(at) if at else None
             name, asked = {"send_message": "SendMessage"}.get(part["name"], part["name"]), part.get("input") if isinstance(part.get("input"), dict) else {}
             call = {"session_id": session, "tool_name": name, "tool_input": asked, "tool_response": output, "cwd": cwd or str(home.parent)}
             if number == len(todo) or rules.WRITE_TOOLS.match(name):  # these look at the conversation too; once is enough
                 call["transcript_path"] = copy
+            here.update(tool=name, output=output, at=now, before=before)
             rows = []
-            rules.for_event("PreToolUse", call, home, state_dir=state, now=now, pending=rows)
+            lines = rules.for_event("PreToolUse", call, home, state_dir=state, now=now, pending=rows)
             if name in ("Bash", "PowerShell") and "dsh_dispatch.py" in str(asked.get("command")):
-                rules.for_event("PostToolUse", {**call, "tool_input": {"command": "dispatch_check.py --dup"}}, home, state_dir=state,
-                                now=now, pending=rows)  # dsh_dispatch.py runs that check itself
-            rules.for_event("PostToolUse", call, home, state_dir=state, now=now, pending=rows)
+                lines += rules.for_event("PostToolUse", {**call, "tool_input": {"command": "dispatch_check.py --dup"}}, home, state_dir=state,
+                                         now=now, pending=rows)  # dsh_dispatch.py runs that check itself
+            lines += rules.for_event("PostToolUse", call, home, state_dir=state, now=now, pending=rows)
+            pending = [hints.line_of(row["rule"], row["text"]) for row in rows if row.get("rule")]
+            texts += [line for line in lines if line not in pending]
             for row in rows:
                 if row.get("rule") and not any(row["rule"] == old["rule"] and row["key"] == old["key"] for old in given):
                     given.append(row)
@@ -1868,12 +1992,16 @@ def closeout(args, checkin=False):
     copy = chat_copy(target, warnings)
     call.update({"transcript_path": with_what_was_cut(copy, target)} if copy else {})
     call.update({"agent_id": str(target["agent_id"] or target["session_id"])} if target["worker"] else {})
-    work, work_done = ([], None) if target["worker"] else work_reminders(copy, state_home(args.config, target["cwd"]), target["session_id"])
+    home, compacted = state_home(args.config, target["cwd"]), last_compaction(target.get("events") or [])
+    said = Said(args.config, home, target["session_id"])
+    work, work_done = ([], None) if target["worker"] else work_reminders(copy, home, target["session_id"], compacted, checkin)
+    work = [line for line in work if digest_of(line) not in already_told(home, target["session_id"], compacted)]
     argv = ["--hook", "stop", "--hook-format", "json"]
     argv += ["--config", args.config] if args.config else []
     argv += ["--now", args.now] if args.now else []
     code, lines, err = run_base("stop_gate.py", argv, json.dumps(call, ensure_ascii=False),
                                 role_env(args.config) if po and not target["worker"] else None)
+    said_all = said.back()
     lines = opened(lines)
     stop_state, stop_why = stop_verdict(code, lines, err)
     notes = [line for line in lines if line.strip() and not verdict_line(line)]
@@ -1919,7 +2047,7 @@ def closeout(args, checkin=False):
             "lang": {"state": lang_state, "line": lang_line, "notes": lang_notes},
             "guard": {"state": guard_state, "note": guard_note, "findings": guard_rows, "lines": guard_lines},
             "reminders": [text for _, text in reminders] + work, "_rows": reminders, "_given": given, "_target": target,
-            "_work": (work, work_done),
+            "_work": (work, work_done), "_said": said_all,
             "next": nexts, "warnings": warnings, "skipped": skipped}
 
 
@@ -1949,7 +2077,7 @@ def cmd_closeout(args):
         print(f"NOT_RUN {error}")
         print("CLOSEOUT: INVALID nothing checked")
         return 2
-    given, rows, target, (_, work_done) = (result.pop(name) for name in ("_given", "_rows", "_target", "_work"))
+    given, rows, target, (_, work_done), said_all = (result.pop(name) for name in ("_given", "_rows", "_target", "_work", "_said"))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:
@@ -1968,6 +2096,7 @@ def cmd_closeout(args):
     sys.stdout.flush()
     try:
         given([source for source, _ in rows])  # printed first, marked as given after it
+        said_all()
         if work_done:
             work_done()
     except Exception as error:  # noqa: BLE001 - shown again next time, no reason to fail the closeout
@@ -2055,6 +2184,12 @@ def told(home):
         return {}
 
 
+def already_told(home, session, since):
+    """{the mark of a line: when} of what checkin printed to SESSION after SINCE, its last compaction (ms)."""
+    rows = (told(home) if home else {}).get(session)
+    return {key: at for key, at in (rows if isinstance(rows, dict) else {}).items() if isinstance(at, (int, float)) and at >= since}
+
+
 def digest_of(text):
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
 
@@ -2082,8 +2217,7 @@ def cmd_checkin(args):
         return 2
     given, rows = result.pop("_given"), result.pop("_rows")
     session, book = result["session_id"], told(home)
-    since = last_compaction(result["_target"].get("events") or [])
-    said = {key: at for key, at in (book.get(session) or {}).items() if isinstance(at, (int, float)) and at >= since}
+    said = already_told(home, session, last_compaction(result["_target"].get("events") or []))
     found = checkin_items(result, rows)
     handed = load_local("resume_inject").taken_over(home, session) if home and (home / "INDEX.md").is_file() else []
     if handed:  # B14 (KI-394): a new conversation hears what the handover leaves open
@@ -2094,7 +2228,8 @@ def cmd_checkin(args):
         found.sort(key=lambda item: item[0])
     items = [item for item in found if item[2] is not None or digest_of(item[1]) not in said]
     shown = items[:CHECKIN_SHOWN]
-    lined = {text for _, text, source in shown if source and source.startswith("heard:yes:")}  # KI-496: it holds a line to run as it stands
+    lined = {text for _, text, source in shown if source and source.startswith("heard:yes:")  # KI-496: it holds a line to run as it stands
+             or text.startswith("現成的：")}  # KI-559: the list has a limit of its own and is of no use in pieces (rule_hints.three_lines)
     texts = {text: " ".join(text.split()) for _, text, _ in shown if text not in lined}
     path = None
     if len(items) > len(shown) or any(len(text) > CHECKIN_WIDTH for text in texts.values()):
@@ -2115,8 +2250,11 @@ def cmd_checkin(args):
     sys.stdout.flush()
     try:  # printed first, kept as told after it
         given([source for _, _, source in shown if source])
+        rest = any(item[2] is None for item in items[len(shown):])  # of what was looked up now; what was printed is kept in SAID
+        if not rest:
+            result["_said"]()
         if result["_work"][1]:
-            result["_work"][1](not any(item[1] in result["_work"][0] for item in items[len(shown):]))
+            result["_work"][1](not rest)
         now = int(time.time() * 1000)
         said.update({digest_of(text): now for rank, text, source in shown if source is None and not text.startswith("NOT_CHECKED")})
         if home:

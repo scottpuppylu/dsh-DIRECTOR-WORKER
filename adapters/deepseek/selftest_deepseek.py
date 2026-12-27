@@ -3783,6 +3783,139 @@ def test_ki_347_dsh_reminders_reach_the_model(tmp):
     return "switched-off request and newer words in the output, given only after printing, 1 mutant caught"
 
 
+def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
+    """6.1.0+ds.15 KI-559: the list of what is there already was noted as given and never printed: work_reminders() took only what the base left
+    in `pending`. All a check notes as said counts once it was printed; when the output breaks it comes again. A new script is known by what DSH's
+    write says (Created file), a command's by its first commit: the check comes when the file is there. Later one line a round, after a compaction
+    one that says how to see the list; ordinary work and a changed script bring none. The same for what is said of a moment that is over: H-355, H-400, H-455. Six mutants."""
+    project, env, session, written = talk(tmp)
+
+    def say(rows):
+        return written([*rows, told(900, "這一段做好了，接著等你看畫面，沒有其他問題。")])
+    home = project / "DIRECTOR"
+    write(home / "director_work.json", json.dumps({"schema_version": 1, "runtime": {}, "language": {"user": "zh-TW"}}))
+    write(home / "DIRECTOR_LOG.md", "# log\n")
+    write(home / "INDEX.md", "# INDEX\n")
+    write(home / "ANTI_REPEAT_INDEX.md", "## 使用者糾正過的事\n| 編號 | 使用者原話 | 規則 | 再犯次數 | 自動檢查 |\n|---|---|---|---|---|\n"
+          "| US-07 | 報表金額一律用整數 | 用整數 | 2 | 無 |\n")
+    now = int(time.time() * 1000)
+
+    def tool(number, name, output="ok", /, **given):
+        return {"type": "tool/ptc-dispatch", "time": now - 300_000 + number * 5000, "data": {"subCallId": f"t{number}", "name": name,
+                "arguments": given, "isError": False, "content": [{"type": "text", "text": output}]}}
+
+    def made(number, name, word="Created"):
+        path = write(project / name, "print(1)\n")
+        return tool(number, "write", f"<path>{path}</path>\n<type>file</type>\n<content>\n{word} file\n</content>", file_path=str(path), content="print(1)\n")
+    start = [said(1, "把銷售報表做好")]
+    log = say(start)
+    args = ["--log-root", log.parents[2], "--cache-root", tmp / "no_cache", "--config", home / "director_work.json"]
+    closing, looking = ["closeout", "--session", session, *args], ["checkin", "--cwd", project, *args]
+    head, line, ask = "REMINDER 現成的：", "H-559: 先對一下前面那份", "H-559: 先看「現成的」清單"
+
+    def real(argv, module=None):
+        code, out = call_main(module, *argv) if module else run("dsh_audit", *argv, env=env)
+        require("Traceback" not in out and "NOT_CHECKED 這段" not in out and "NOT_RUN" not in out and "BOX_NOT_UPDATED" not in out, f"{argv[0]}: {tail(out, 1500)}")
+        return out.replace("\r\n", "\n")
+
+    def fresh():
+        shutil.rmtree(home / ".dw_state", ignore_errors=True)
+    write(project / "old.py", "print(1)\n")
+    git(project, "add", "old.py")
+    git(project, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "old", "--date=2020-01-01T00:00:00")
+    plain = [tool(1, "read", file_path="old.py"), made(2, "a.py", "Updated"), tool(3, "pwsh", command="python -m unittest"),
+             tool(4, "edit", "The file a.py has been updated successfully.", file_path=str(project / "a.py"), old_string="1", new_string="2")]
+    say(start + plain)
+    require("現成的" not in real(closing), "ordinary work and a changed script brought the list")
+    rows = start + plain + [made(5, "tools/sales_report.py")]
+    say(rows)
+    saved = {key: os.environ.get(key) for key in env}
+    os.environ.update(env)
+    try:
+        source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
+        module = load(HERE / "dsh_audit.py", "dsh_audit_list")
+
+        class Broken(QuietOut):
+            def flush(self):
+                raise BrokenPipeError("made up")
+
+        def broken(module, argv):
+            with contextlib.redirect_stdout(Broken()):
+                try:
+                    module.main([str(a) for a in argv])
+                except BrokenPipeError:
+                    pass
+        broken(module, closing)
+        out = real(closing)
+        want = load(BASE_TOOLS / "have_it.py", "have_it_list").ways(home, project)
+        require("REMINDER " + want in out, f"the whole list is not in the output: {tail(out, 2500)}")
+        out = real(closing)
+        require("現成的" not in out, f"the list comes a second time: {tail(out)}")
+        # the next round: one line, once; after a compaction the line that says how to see it
+        rows += [said(200, "再加一張圖"), made(6, "tools/sales_chart.py"), made(7, "tools/sales_map.py")]
+        say(rows)
+        first, second = real(closing), real(closing)
+        require(first.count(line) == 1 and head not in first and "H-559" not in second, f"the line of the next round: {tail(first)}\n{tail(second)}")
+        rows += [{"type": "compaction/end", "time": now - 250_000, "data": {}}, made(12, "tools/sales_sum.py")]
+        say(rows)
+        out = real(closing)
+        require(ask in out and head not in out, f"after a compaction: {tail(out)}")
+        # at the start and before a dispatch: whole there too, once; a script a command wrote; what he decided about it, with his message
+        fresh()
+        say([said(1, "報表金額一律用整數，講過了")])
+        out = real(looking)
+        require("US-07" in out and "H-343" in out and "US-07" not in real(looking), f"what he said before: {tail(out)}")
+        write(project / "tools/by_command.sh", "ls\n")
+        say(start + [tool(1, "bash", command="echo ls > old.py")])
+        fresh()
+        require("現成的" not in real(looking), "a script that was there for years is no new one")
+        say(start + [tool(1, "bash", command="echo ls > tools/by_command.sh")])
+        broken(module, looking)
+        whole = "REMINDER " + load(BASE_TOOLS / "have_it.py", "have_it_list").ways(home, project)
+        outs = [real(looking) for _ in range(4)]  # three at one time, the most urgent first
+        require(sum(out.count(whole) for out in outs) == 1 and sum(out.count("現成的：") for out in outs) == 1, f"checkin: {tail(''.join(outs), 2500)}")
+        # what a hook sees while the call is made: the words said just before it (not the reply), and the file it changed four minutes ago
+        write(home / "orders" / "WO-001.md", "# WO-001\n\nALLOWED_PATHS: docs/\n")
+        game = made(8, "src/game.js")
+        os.utime(project / "src/game.js", (now / 1000 - 260,) * 2)
+        at_the_time = [said(1, "把選單做好"), told(2, "I will now look at all of the files in the project and then decide what has to be changed first."),
+                       tool(3, "read", file_path="a.txt"), told(4, "這件事預計 2099-03-05 完成，之後再看一次。"), tool(5, "read", file_path="a.txt"), game]
+
+        def late(module=None):
+            fresh()
+            say(at_the_time)
+            out = real(closing, module)
+            return [word for word in ("H-355", "H-400", "H-455") if word in out]
+        require(len(late()) == 3 and not any(word in real(closing) for word in ("H-355", "H-400", "H-455")), f"of three only {late()}")
+        fresh()
+        say([said(1, "把選單做好"), at_the_time[3], said(3, "繼續"), at_the_time[4]])
+        require("H-400" not in real(closing), "the reply of the round before was taken for what was said before the call")
+        one = rows[:1] + [made(5, "tools/sales_report.py")]
+
+        def later(module):  # the second script brings the whole list again
+            real(closing, module)
+            say([*one, said(200, "再加一張圖"), made(6, "tools/sales_chart.py")])
+            out = real(closing, module)
+            say(one)
+            return head in out
+        say(one)
+        for label, old, new, caught in (
+                ("only what is pending", "texts += [line for line in lines if line not in pending]", "", lambda m: head not in real(closing, m)),
+                ("given before it is printed", "said_all = said.back()\n", "said_all = lambda: None\n", lambda m: broken(m, closing) or head not in real(closing, m)),
+                ("never given", "        said_all()\n", "", later),
+                ("the file is there now", "and not born(self)", "", lambda m: head not in real(closing, m)),
+                ("the end is taken for the moment of the call", "        at_the_call(rules, here, copy)\n", "", lambda m: not late(m)),
+                ("cut like a sentence", 'or text.startswith("現成的：")', "", lambda m: not any(want.splitlines()[-1] in real(looking, m) for _ in range(4)))):
+            require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_audit.py once")
+            fresh()
+            require(caught(load(HERE / "dsh_audit.py", "dsh_audit_list_mutant", source.replace(old, new))), f"mutant {label} not caught")
+            say(one)
+    finally:
+        for key, value in saved.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+    return "the whole list once by closeout and by checkin, again after a broken output, one line a round; 3 reminders about the moment of the call; 6 mutants caught"
+
+
 def test_b20_dsh_a_data_delete_is_asked(tmp):
     """6.0.0 KI-475: DSH has no hook, so the question about deleting a database, a volume or a cloud store (G59) is asked by
     dsh_guard.py, and his answer is recorded with dsh_consent.py: that line goes, another volume stays, looking is free."""
@@ -4148,7 +4281,7 @@ def test_ki_405_dsh_checkin_without_closeout(tmp):
             say(rows + [said(400, "繼續")])
             fill()
             module = load(HERE / "dsh_audit.py", "dsh_audit_checkin_mutant", source.replace(old, new))
-            outs = [call_main(module, *checkin)[1] for _ in range(3)]
+            outs = [call_main(module, *checkin)[1] for _ in range(5)]  # until all is printed: before that nothing is used up (KI-559)
             if label.startswith("the rest"):
                 require(any(sum(f"BOX_NOTE_{n}" in out for out in outs) != 1 for n in range(1, 6)), f"mutant {label} not caught")
             else:
@@ -4383,6 +4516,7 @@ def test_c4s2b_dsh_config_keys_from_base(tmp):
 
 # 6.0.0 (KI-471): seconds of the groups in the cloud (the slowest system); one that is not here counts as 2
 SECONDS = {"test_ki_018_dsh_what_git_says_in_any_form": 9, "test_ki_030_stop_without_gui": 17, "test_ki_347_dsh_reminders_reach_the_model": 6,
+        "test_ki_559_dsh_what_was_not_printed_was_not_given": 40,
         "test_ki_372_dsh_a_delete_stays_on_the_list_he_answered": 13, "test_ki_372_dsh_a_look_uses_no_yes": 9, "test_ki_372_dsh_guard_consent": 8,
         "test_ki_372_dsh_push_check_runs_before_an_ai_push": 14, "test_ki_375_dsh_ledger_reads_the_newest_words": 5,
         "test_ki_405_dsh_checkin_without_closeout": 32, "test_ki_405_dsh_the_hook_reminders_come_later": 17, "test_ki_409_dsh_pause_works": 9,
@@ -4645,7 +4779,7 @@ def main(argv=None):
                                test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
-                               test_ki_347_dsh_reminders_reach_the_model, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
+                               test_ki_347_dsh_reminders_reach_the_model, test_ki_559_dsh_what_was_not_printed_was_not_given, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_563_dsh_python_reads_a_key_file, test_ki_535_dsh_the_whole_line_is_told, test_ki_560_dsh_doctor_says_what_is_there,
                                test_ki_506_dsh_shown_files_are_not_shown_again, test_ki_507_dsh_a_release_takes_the_round_on_github,
