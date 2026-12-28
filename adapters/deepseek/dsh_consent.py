@@ -197,7 +197,8 @@ def entries_of(events, dsh):
             here = next((given[key] for key in ("cwd", "workdir") if isinstance(given.get(key), str) and given[key]), home)
             yield {"type": "assistant", "uuid": ident(f"{call}:call"), **when, **({"cwd": here} if here else {}), "message": {"role": "assistant", "content": [
                 {"type": "tool_use", "id": str(call), "name": TOOL_NAMES.get(name.lower(), name),
-                 "input": card_of(given) if asked else given}]}}
+                 # KI-638: when a job of DSH ends is told by no line of this copy: the closing check does not wait for one
+                 "input": card_of(given) if asked else dict(given, end_unknown=True) if given.get("run_in_background") is True else given}]}}
             if kind == "tool/ptc-dispatch":
                 yield result_line(call, data, asked, given, root, when)
         elif kind == "tool/result":

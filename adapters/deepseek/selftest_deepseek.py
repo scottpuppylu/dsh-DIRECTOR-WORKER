@@ -1159,6 +1159,29 @@ def audit_closeout(tmp):
                               ("w4", [note], reply), ("w5", [("pwsh", {"command": "git status"})], reply)):
         expect(f"nothing left to check, {name}", "dsh_audit", 0, "closeout", "--events", session_events(folder, name, True, calls, text),
                "--config", conf, says="CLOSEOUT: PASS", lacks="N13")
+    # 6.1.1 KI-638: DSH does not tell in its copy when a job ends, so work that was only begun to be tested is held as before; KI-639: a warning of
+    # the project's own check (tools/local_checks/) is said once in a conversation. Both through closeout, with tools of their own.
+    pack = tmp / "co_pack"
+    shutil.copytree(HERE, pack / "adapters" / "deepseek", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "fixtures"))
+    shutil.copytree(BASE_TOOLS, pack / "tools", ignore=shutil.ignore_patterns("__pycache__", "selftest*", "samples"))
+    shutil.copy2(HERE.parent.parent / "VERSION", pack)
+    mine, now = pack / "adapters" / "deepseek" / "dsh_audit.py", int(time.time() * 1000) - 60_000
+    job = ("pwsh", {"command": "python -m pytest -q", "run_in_background": True})
+    expect("a job whose end is not told", mine, 1, "closeout", "--events", session_events(folder, "w8", True, [change, job], reply, start=now), "--config", conf, says="N13: 改了 b.py")
+    write(pack / "tools" / "local_checks" / "lamp.py", "def check(gate, context):\n    return [('WARN', 'the lamp is old')]\n")
+    lamp = session_events(folder, "lamp", False, [("pwsh", {"command": "git status"})], CLOSEOUT_DONE)
+    twice = [run(mine, "closeout", "--events", lamp, "--config", conf)[1].count("the lamp is old") for _ in range(2)]
+    require(twice[0] >= 1 and twice[1] == 0, f"KI-639: the same warning was said {twice} times")
+    for label, path, old, new, wrong in (
+            ("KI-638 the mark", pack / "adapters" / "deepseek" / "dsh_consent.py", "dict(given, end_unknown=True) if", "given if",
+             lambda: "N13" not in run(mine, "closeout", "--events", session_events(folder, "w9", True, [change, job], reply, start=now), "--config", conf)[1]),
+            ("KI-639", pack / "tools" / "stop_gate.py", "if mark not in heard]", "]",
+             lambda: "the lamp is old" in [run(mine, "closeout", "--events", session_events(folder, "lamp2", False, [], CLOSEOUT_DONE), "--config", conf)[1] for _ in range(2)][1])):
+        whole = path.read_text(encoding="utf-8")
+        require(whole.count(old) == 1, f"mutant {label}: the text is not there once")
+        path.write_text(whole.replace(old, new), encoding="utf-8")
+        require(wrong(), f"mutant {label} not caught")
+        path.write_text(whole, encoding="utf-8")
     expect("--session-id alone", "dsh_audit", 2, "closeout", "--session-id", "x", says="NOT_RUN")
     source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
     failed = 'failed = stop_state in ("BLOCK", "REPEAT")'
