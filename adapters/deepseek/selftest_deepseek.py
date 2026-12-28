@@ -424,9 +424,26 @@ def dispatch_no_exit_code(tmp):
         says = [f"DSH_DISPATCH: BLOCKED step={where}"] + ([why] if why else [])
         if mode == "kill" and os.name != "nt":
             says.append("INVALID exit=None")
-        expect(f"{step} {mode}", "dsh_dispatch", 1, order, *base, "--timeout", 3, env={f"DSH_STUB_{step}": mode},
-               says=says, lacks="DSH_DISPATCH: GO")
-    module = load(HERE / "dsh_dispatch.py", "selftest_dsh_dispatch")
+        if mode != "sleep":
+            expect(f"{step} {mode}", "dsh_dispatch", 1, order, *base, env={f"DSH_STUB_{step}": mode}, says=says, lacks="DSH_DISPATCH: GO")
+    # 6.1.0: every step got 3 seconds here, and on a busy PC one that only starts was red. The step that sleeps is ended, the others are waited for
+    module, real = load(HERE / "dsh_dispatch.py", "selftest_dsh_dispatch"), subprocess.run
+    slow = {"SPEC_GATE": "spec_gate.py", "GATE_CHECK": "gate_check.py", "WORKTREE": "worktree.py"}
+    for step, where in [(step, where) for step, mode, where, _ in cases if mode == "sleep"]:
+        given = []
+
+        def ended(command, *args, timeout=None, **more):
+            sleeps = any(pathlib.Path(str(word)).name == slow[step] for word in command)
+            given.extend([timeout] if sleeps else [])
+            return real(command, *args, timeout=min(1, timeout or TIMEOUT) if sleeps else TIMEOUT, **more)
+        subprocess.run, os.environ[f"DSH_STUB_{step}"] = ended, "sleep"
+        try:
+            code, out = call_main(module, order, *base, "--timeout", 3)
+        finally:
+            subprocess.run = real
+            del os.environ[f"DSH_STUB_{step}"]
+        require(code == 1 and f"DSH_DISPATCH: BLOCKED step={where}" in out and "INVALID exit=None" in out and "DSH_DISPATCH: GO" not in out and given == [3],
+                f"{step} sleep: exit {code}, limits {given}: {tail(out)}")
     for code in (None, -9, True):
         with fake_subprocess_run(code):
             got = module.run(["x"], 5)
@@ -712,9 +729,9 @@ def release_stops(tmp):
                              ("base_sync_check", "kill", "base_sync")):
         marks = tmp / f"marks_{stop}_{mode}"
         marks.mkdir()
-        expect(f"{stop} {mode}", script, 1, "--base", tmp / "base", "--timeout", 3, "--tests-here",
+        expect(f"{stop} {mode}", script, 1, "--base", tmp / "base", *(("--timeout", 3) if mode == "sleep" else ()), "--tests-here",  # 6.1.0: one that ends is waited for
                env={"RELEASE_MARKS": str(marks), f"RELEASE_STUB_{stop}": mode},
-               says=f"RELEASE_DS: FAIL step={step}", lacks="step=release")
+               says=[f"RELEASE_DS: FAIL step={step}", *(["TimeoutExpired"] if mode == "sleep" else [])], lacks="step=release")
         require(not (marks / "release").exists(), f"release.py ran after {stop} {mode}")
     marks = tmp / "marks_ok"
     marks.mkdir()
