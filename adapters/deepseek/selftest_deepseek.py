@@ -3783,6 +3783,46 @@ def test_ki_347_dsh_reminders_reach_the_model(tmp):
     return "switched-off request and newer words in the output, given only after printing, 1 mutant caught"
 
 
+def test_610_623_dsh_the_answer_is_printed_whatever_happens_to_its_notes(tmp):
+    """6.1.0+ds.15 KI-623: a note of what was said can no longer be written while the check runs (a check of the project puts a folder in its place, on Windows and
+    Linux): the closeout ended in an error of Python, and why the work is not done was gone. It is printed, and the file is named."""
+    pack, project = tmp / "ki623 pack", tmp / "ki623 project"
+    drop = shutil.ignore_patterns("selftest*", "__pycache__", "samples")
+    shutil.copytree(BASE_TOOLS, pack / "tools", ignore=drop)
+    shutil.copytree(HERE, pack / "adapters" / "deepseek", ignore=drop)
+    write(pack / "tools" / "local_checks" / "taken.py", """GATES = ("stop_gate",)
+
+
+def check(gate, context):
+    import pathlib
+    for path in pathlib.Path(context["repo"]).rglob("own_edits.json"):
+        path.unlink()
+        path.mkdir()
+    return [("BLOCK", "THE-REASON-OF-THE-PROJECT")]
+""")
+    project.mkdir()
+    git(project, "init", "-q")
+    home = project / "DIRECTOR"
+    write(home / "director_work.json", json.dumps({"schema_version": 1, "runtime": {}, "language": {"user": "zh-TW"}}))
+    write(home / "RESUME_STATE.md", "PROGRESS: x\nDOING: y\nNEXT_STEP: z\nCOMMS: w\n\n## TODO\n- [ ] write the file owner=me due=2026-01-02\n")
+    write(project / "reply.txt", "這一段做好了。\n")
+
+    def closing(session):
+        done = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(pack / "adapters" / "deepseek" / "dsh_audit.py"), "closeout", "--message-file", str(project / "reply.txt"),
+                               "--session-id", session, "--config", str(home / "director_work.json"), "--po"], capture_output=True, encoding="utf-8", cwd=project, timeout=180)
+        return done.returncode, done.stdout + done.stderr
+    first = closing("s")
+    require(first[0] == 1 and "THE-REASON-OF-THE-PROJECT" in first[1] and "Traceback" not in first[1], f"the first closeout: {tail(first[1], 900)}")
+    note = home / ".dw_state" / "own_edits.json"
+    if note.is_dir():
+        note.rmdir()
+    write(note, json.dumps({"s2": {"at": 1}}))
+    code, out = closing("s2")
+    require(note.is_dir(), "the note was not taken away while the check ran")
+    require(code == 1 and "THE-REASON-OF-THE-PROJECT" in out and "N16" in out and "CLOSEOUT: FAIL" in out and "Traceback" not in out, f"exit {code}: {tail(out, 1500)}")
+    require("NOT_KEPT" in out and note.name in out, f"not said what was not kept: {tail(out, 1500)}")
+
+
 def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
     """6.1.0+ds.15 KI-559: the list of what is there already was noted as given and never printed: work_reminders() took only what the base left
     in `pending`. All a check notes as said counts once it was printed; when the output breaks it comes again. A new script is known by what DSH's
@@ -4804,7 +4844,7 @@ def main(argv=None):
                                test_ki_348_dsh_a_line_from_a_long_output,
                                test_ki_372_dsh_a_delete_stays_on_the_list_he_answered, test_ki_372_dsh_a_line_about_something_else_releases_nothing,
                                test_ki_372_dsh_push_check_runs_before_an_ai_push, test_ki_018_dsh_what_git_says_in_any_form, test_ki_422_dsh_back_to_the_version_before, test_ki_418_dsh_a_worker_uses_no_yes, test_ki_427_dsh_a_long_log_is_read_piece_by_piece,
-                               test_ki_347_dsh_reminders_reach_the_model, test_ki_559_dsh_what_was_not_printed_was_not_given, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
+                               test_ki_347_dsh_reminders_reach_the_model, test_ki_559_dsh_what_was_not_printed_was_not_given, test_610_623_dsh_the_answer_is_printed_whatever_happens_to_its_notes, test_ki_348_dsh_says_what_it_did_not_check, test_b20_dsh_a_data_delete_is_asked, test_b20_dsh_the_stop_check_only_reminds, test_b20_dsh_a_language_reminder_is_printed, test_b20_dsh_a_yes_taken_back_in_another_conversation,
                                test_ki_340_dsh_dispatch_keeps_reminders, test_ki_409_dsh_pause_works,
                                test_ki_563_dsh_python_reads_a_key_file, test_ki_535_dsh_the_whole_line_is_told, test_ki_560_dsh_doctor_says_what_is_there,
                                test_ki_506_dsh_shown_files_are_not_shown_again, test_ki_507_dsh_a_release_takes_the_round_on_github,

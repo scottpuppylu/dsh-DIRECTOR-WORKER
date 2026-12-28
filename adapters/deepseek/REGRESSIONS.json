@@ -389,6 +389,14 @@
       "expect": "doctor.py names the check git runs before a push and offers nothing to connect, as DSH has no hook",
       "layer": "dsh",
       "suite": "adapters/deepseek/selftest_deepseek.py"
+    },
+    {
+      "name": "test_610_623_dsh_the_answer_is_printed_whatever_happens_to_its_notes",
+      "ki": "KI-623",
+      "added": "6.1.0",
+      "expect": "a note of what was said that can no longer be written while the check runs: closeout still prints why the work is not done, ends with 1 and names the file",
+      "layer": "dsh",
+      "suite": "adapters/deepseek/selftest_deepseek.py"
     }
   ]
 }

@@ -2001,7 +2001,11 @@ def closeout(args, checkin=False):
     argv += ["--now", args.now] if args.now else []
     code, lines, err = run_base("stop_gate.py", argv, json.dumps(call, ensure_ascii=False),
                                 role_env(args.config) if po and not target["worker"] else None)
-    said_all = said.back()
+    try:
+        said_all = said.back()
+    except Exception as error:  # noqa: BLE001 - KI-623: a note that cannot be put back takes no answer with it
+        said_all = lambda: None  # noqa: E731
+        warnings.append(f"NOT_KEPT 哪些提醒說過了沒有記好（{type(error).__name__}: {getattr(error, 'filename2', None) or error}），有的提醒可能不會再出現；看那個檔是不是唯讀、被別的程式占用，或磁碟滿了")
     lines = opened(lines)
     stop_state, stop_why = stop_verdict(code, lines, err)
     notes = [line for line in lines if line.strip() and not verdict_line(line)]
