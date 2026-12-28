@@ -1,6 +1,6 @@
 # 變體版本同步表（VARIANT_SYNC）
 
-本變體（`dsh-DIRECTOR-WORKER` `6.1.0+ds.15`）跟隨基板 `6.1.0`（commit `7de7a5d`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
+本變體（`dsh-DIRECTOR-WORKER` `6.1.1+ds.16`）跟隨基板 `6.1.1`（commit `9fe5f97`）。合入新的基板凍結版時，`BASE_COMMIT` 和〈覆寫〉表一起改。
 
 檢查（不寫檔、不花額度）：
 
@@ -13,9 +13,9 @@ python -I -X utf8 tools/base_sync_check.py --sync --latest <最新基板版號�
 下面三行由工具讀，格式照抄，只改值：
 
 ```text
-BASE_VERSION = 6.1.0        # 跟的基板版本，要和 BASE_VERSION 檔一樣
-BASE_COMMIT = 7de7a5d   # 合併進來的基板 commit（7～40 位 hex）
-<!-- 6.1.0：BASE_COMMIT 是合併時的基板 6.1.0 提交。 -->
+BASE_VERSION = 6.1.1        # 跟的基板版本，要和 BASE_VERSION 檔一樣
+BASE_COMMIT = 9fe5f97   # 合併進來的基板 commit（7～40 位 hex）
+<!-- 6.1.1：BASE_COMMIT 是合併時的基板 6.1.1 提交。 -->
 MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超過就 WARN
 ```
 
@@ -31,13 +31,13 @@ MAX_BEHIND_MINOR = 1        # 最新基板多出幾個 MINOR 還算可以；超�
 |---|---|
 | `START.md` | 給 AI 讀的入口：第 1 節選版本和基板一字不差，第 2 節是 DeepSeek Harness 的讀法和安裝，檔案地圖多一列平台說明 |
 | `CHANGELOG.md` | 變體自己的版本歷史（基板原檔完整保存於 `CHANGELOG-upstream.md`） |
-| `VERSION` | 變體版號 `6.1.0+ds.15`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
+| `VERSION` | 變體版號 `6.1.1+ds.16`（接續 `4.0.0+ds.9`、`3.0.0-ds.8` 不歸 1；基板版號在 `BASE_VERSION`） |
 | `.gitleaksignore` | 多六行：dsh 提交 48dd25b、69e24ba 裡測試用的假值，掃整段歷史才看得到（一行認一個提交，這兩個提交只有 dsh 有） |
 | `.gitignore` | 基板的行照原順序不動（5.0.0 起基板已含 `.DS_Store`、`Thumbs.db`、`.dw_state/`），後面多擋 DSH 工作副本會產生的 `.memsearch/`、`_work/`（KI-124） |
 
 ## 所屬系列
 
-本變體＝基板 `6.1.0`（`7de7a5d`）＋`adapters/deepseek/`。五個版本的網址和適合誰用見 `README.md`「選哪一個版本」，版號看各自的發行頁。
+本變體＝基板 `6.1.1`（`9fe5f97`）＋`adapters/deepseek/`。五個版本的網址和適合誰用見 `README.md`「選哪一個版本」，版號看各自的發行頁。
 
 ## 新增（只有這個變體有）
 
