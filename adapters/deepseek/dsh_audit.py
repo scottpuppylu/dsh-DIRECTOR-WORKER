@@ -1918,6 +1918,16 @@ def state_home(config, cwd):
         return None
 
 
+def own_config(config, *folders):
+    """KI-637: CONFIG, else the settings of the project one of FOLDERS is in, else of the project this file is installed in: a check started in a folder of
+    no project read an empty box there and said that nothing waits."""
+    for folder in () if config else (*folders, pathlib.Path(__file__).resolve().parent):
+        home = state_home(None, folder) if folder else None
+        if home and (home / "director_work.json").is_file():
+            return str(home / "director_work.json")
+    return config
+
+
 def closeout_scope(args, target_id, warnings, skipped):
     """4.0.0+ds.9 review P1-1: [(session id, agent id, events)] of the session closeout checks and its subagents (any
     depth, SCOPE_DEPTH at most), and nothing else: not the other root sessions of the logs (other projects, older
@@ -1986,6 +1996,8 @@ def closeout(args, checkin=False):
     one block of the real closing is still there."""
     warnings, skipped = [], []
     target = closeout_target(args, warnings, skipped, checkin)
+    if state_home(args.config, os.getcwd()) is None:
+        args.config = own_config(args.config, target["cwd"])
     po = (not target["worker"]) if args.po is None else args.po
     call = {"session_id": target["session_id"], "cwd": target["cwd"], "hook_event_name": "Stop",
             "stop_hook_active": checkin, "last_assistant_message": target["text"]}
@@ -2203,9 +2215,8 @@ def cmd_checkin(args):
     checks of closeout on the last reply, without its verdict. Exit 0 nothing new, 1 reminders, 2 not checked."""
     cwd = args.cwd or os.getcwd()
     try:
+        args.config = own_config(args.config, cwd)
         home = state_home(args.config, cwd)
-        if not args.config and home and (home / "director_work.json").is_file():
-            args.config = str(home / "director_work.json")
         session, why = os.environ.get("DW_SESSION_ID", "").strip(), ""
         if args.session:
             session = args.session[0]

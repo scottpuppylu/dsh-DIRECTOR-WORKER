@@ -4368,13 +4368,33 @@ def test_ki_405_dsh_checkin_without_closeout(tmp):
                 require(any(sum(f"BOX_NOTE_{n}" in out for out in outs) != 1 for n in range(1, 6)), f"mutant {label} not caught")
             else:
                 require("STEP stop_gate: BLOCK" not in run("dsh_audit", *closing, env=env)[1], f"mutant {label} not caught")
+        # KI-637: asked from a folder of no project, without --config: the box of the project the conversation is in, else of the one this file is installed in
+        away = tmp / "ki637_away"
+        away.mkdir()
+        for name, text, conversation, wanted in (
+                ("the project of the conversation", source, project, True), ("the project it is installed in", source.replace("(*folders, pathlib.Path(__file__).resolve().parent)", f"(*folders, {str(home)!r})"), away, True),
+                ("mutant: neither is looked for", source.replace("for folder in () if config else (", "for folder in () and ("), project, False)):
+            shutil.rmtree(home / ".dw_state", ignore_errors=True)
+            notices.post(home / ".dw_state", "box1", "BOX_NOTE_1 有一件事等你看")
+            module, here = load(HERE / "dsh_audit.py", "dsh_audit_away", text), os.getcwd()
+            real = module.closeout_target
+            module.closeout_target = lambda *a, real=real, cwd=conversation: dict(real(*a), cwd=str(cwd))
+            os.chdir(away)
+            try:
+                for command, more in (("checkin", ["--cwd", away]), ("closeout", [])):
+                    out = call_main(module, command, *more, "--session", session, "--log-root", log.parents[2], "--cache-root", tmp / "no_cache")[1]
+                    require(("BOX_NOTE_1" in out) is wanted, f"KI-637 {command}, {name}: {tail(out, 1500)}")
+                    shutil.rmtree(home / ".dw_state", ignore_errors=True)
+                    notices.post(home / ".dw_state", "box1", "BOX_NOTE_1 有一件事等你看")
+            finally:
+                os.chdir(here)
         shutil.rmtree(home / ".dw_state", ignore_errors=True)  # a copy inside DIRECTOR/: a clone without the push check is named
         module = load(HERE / "dsh_audit.py", "dsh_audit_checkin_installed", source.replace('parents[2].name == "DIRECTOR"', "parents[2].name"))
         require("還沒裝推送前檢查" in call_main(module, *checkin)[1], "the missing push check is not named")
     finally:
         for key, value in saved.items():
             os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
-    return "5 box reminders each printed once over checkin / dispatch / checkin, first line sums up, block kept, 2 mutants caught"
+    return "5 box reminders each printed once over checkin / dispatch / checkin, first line sums up, block kept, asked from a folder of no project, 3 mutants caught"
 
 
 def test_ki_405_dsh_the_hook_reminders_come_later(tmp):
