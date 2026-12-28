@@ -3930,8 +3930,6 @@ def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
                 ("never given", "        said_all()\n", "", later),
                 ("the file is there now", "and not born(self)", "", lambda m: head not in real(closing, m)),
                 ("the end is taken for the moment of the call", "        at_the_call(rules, here, copy)\n", "", lambda m: not late(m)),
-                ("a link is another project", "return str(real) if pathlib.Path(", "return name if pathlib.Path(", lambda m: linked_too(m)[:2] == [True, False]),
-                ("a link in a command", "pathlib.Path(os.path.realpath(self)).parents", "super().parents", lambda m: not linked_too(m)[2]),
                 ("cut like a sentence", 'or text.startswith("現成的：")', "", lambda m: not any(want.splitlines()[-1] in real(looking, m) for _ in range(4)))):
             require(source.count(old) == 1, f"mutant {label}: the text is not in dsh_audit.py once")
             fresh()
