@@ -24,7 +24,7 @@
  "p5_lead": ["看送去哪、看會不會蓋掉、查同意、決定。", "See where it goes, see whether it overwrites, look for your yes, decide."],
  "p5_who": ["在 DeepSeek Harness 上，AI 發起的推送由 git 停下；其他的由總監照規則先問你，收工時程式再對一次帳。", "On DeepSeek Harness, git stops a push the AI starts. For the rest the director asks you first, by rule, and a program goes over the records when the work is closed."],
  "p5_said": ["每個版本停下推送時，說的是同一件事。這是共用的守門程式印的字（節錄）；git 這一關另外寫明是 AI 發起的、沒有送出：", "Every version says the same when a push stops. These are the words of the shared guard, shortened: not run yet, a push needs the user's yes and none is on record; ask once, and do not try the same thing in another form. The check in git adds that the AI started it and that nothing was sent."],
- "p5_modes": ["| 什麼事 | 誰把關 |\n|---|---|\n| AI 發起的推送 | git 停下，查到你的同意才送出 |\n| 蓋掉遠端紀錄的強制推送 | git 一律停下，要做就由你自己推 |\n| 花錢、公開、刪除、放寬安全、讀金鑰 | 總監照規則先問你；收工檢查會列出沒問過的刪除和危險指令 |", "| What | Who watches |\n|---|---|\n| A push the AI starts | git stops it until your yes is found |\n| A forced push that overwrites the remote | git always stops it; if you want it, you push it yourself |\n| Paying, publishing, deleting, loosening safety, reading keys | the director asks you first, by rule; the closing check lists deletions and dangerous commands nobody asked about |"],
+ "p5_modes": ["| 什麼事 | 誰把關 |\n|---|---|\n| AI 發起的推送 | git 停下，查到你的同意才送出 |\n| 蓋掉遠端紀錄的強制推送 | git 一律停下，要做就由你自己推 |\n| 花錢、公開、救不回來的刪除、放寬安全、讀金鑰 | 總監照規則先問你；收工檢查會列出沒問過的刪除和危險指令 |", "| What | Who watches |\n|---|---|\n| A push the AI starts | git stops it until your yes is found |\n| A forced push that overwrites the remote | git always stops it; if you want it, you push it yourself |\n| Paying, publishing, deletes that cannot be undone, loosening safety, reading keys | the director asks you first, by rule; the closing check lists deletions and dangerous commands nobody asked about |"],
  "p5_broken": ["推送檢查自己壞掉呢？AI 的推送先不送出，並寫明原因；你自己推的不受影響。", "What if the push check itself breaks? The AI's push waits and the reason is printed; a push of your own is not affected."],
  "p11_stop": ["| 動手前由程式攔 | [不強制](https://code.claude.com/docs/en/memory) | [有](https://code.claude.com/docs/en/permissions) | [有](https://docs.langchain.com/oss/python/langgraph/overview) | 推送前有 |", "| A program stops an action beforehand | [not enforced](https://code.claude.com/docs/en/memory) | [yes](https://code.claude.com/docs/en/permissions) | [yes](https://docs.langchain.com/oss/python/langgraph/overview) | before a push |"],
  "p12_secret": ["規則是不讀，只告訴你需要哪一個", "Not read, by rule; it only tells you which one it needs"],
@@ -39,8 +39,11 @@
  "p26_alone": ["推送會自動停，其他大事先問你，小事不吵你", "A push stops by itself, other big things are asked first, small ones leave you in peace"],
  "p26_look": ["「先跑一週，把收工檢查列出來的整理給我看。」", "“After a week, show me what the closing checks have listed.”"],
  "p26_hard": ["「有風險的指令，先列給我看再跑。」<br>重要的事，跑之前先看過", "“Show me risky commands before you run them.”<br>You see what matters before it runs"],
+ "p5_undo": ["刪除另外有一條不用等你的路。照規則，總監做危險動作前先跑 [`dsh_guard.py`](adapters/deepseek/dsh_guard.py)；要刪的是專案裡的檔，它印出一行現成的指令，改搬到專案的回收處 `.dw_trash/`，要用再用 `--restore` 搬回原位。清空回收處、動到個人資料夾、動到別的對話正在用的檔，照樣先問你。", "Deleting has a way on that does not wait for you. By rule the director runs [`dsh_guard.py`](adapters/deepseek/dsh_guard.py) before a dangerous step; for files of the project it prints a command that moves them to the project's recycle folder `.dw_trash/`, and `--restore` puts them back where they were. Emptying the recycle folder, touching your personal folders or files another chat is using still needs your yes."],
+ "p2_have": ["| 重做已經有的東西 | 開工前先查做過的成品和現成工具，工單留一欄寫查到什麼；派工前再對一次有沒有交辦過一樣的<br>→ 從現成的往下做 |", "| Makes something that already exists | Before work starts it looks through finished work and ready-made tools; the order has a field for what it found, and the check before a dispatch looks for the same work handed out before<br>→ it builds on what is there |"],
+ "p24_61": ["| 6.1 | 決定過的事，換個對話也不用再講 | 決定留在專案裡，新對話照規則先讀；要刪的檔先改搬回收處；一句長期同意可以涵蓋好幾個版本庫 |", "| 6.1 | need not repeat a decision in a new chat | Decisions stay in the project and a new conversation reads them first, by rule; files to be deleted go to a recycle folder first; one lasting yes can cover several repositories |"],
  "measured": {
-  "read_bytes": "17,629",
+  "read_bytes": "17,636",
   "read_tokens": "8,800"
  },
  "claims": {
@@ -51,7 +54,10 @@
   "只有兩個會停下來": ["其中兩個要過關才算", "test_ki_372_dsh_push_check_runs_before_an_ai_push", "test_ki_405_dsh_checkin_without_closeout"],
   "只放行讀取（密碼和金鑰除外）、存檔和修復": ["AI 的推送先不送出，並寫明原因", "test_ki_372_dsh_push_check_runs_before_an_ai_push"],
   "你同意了也一樣": ["裡面像在下命令，就提醒模型", "test_ki_300_inject_scan_env_and_tokens"],
-  "還沒跑過，先被停下": ["還沒跑過，收工檢查不過", "test_ki_289_done_claim_means_now"]
+  "還沒跑過，先被停下": ["還沒跑過，收工檢查不過", "test_ki_289_done_claim_means_now"],
+  "要寫的新規則、新工具和現有的幾乎一樣，就先停一次": ["開工前先查做過的成品和現成工具", "test_b3c_what_the_project_has"],
+  "守門印出一行現成的指令，改搬到專案的回收處": ["它印出一行現成的指令，改搬到專案的回收處", "test_ki_372_dsh_a_delete_stays_on_the_list_he_answered", "test_610_544_deletes_go_to_the_recycle_folder"],
+  "一次丟掉好幾個檔沒存的修改，也先收進": ["要刪的是專案裡的檔", "test_610_544_deletes_go_to_the_recycle_folder"]
  },
  "words": {
   "numbers": {"w4": ["4 行", "4 lines"], "w5": ["讀完就接得上", "to go on"], "w6": ["換了對話也一樣", "In any new chat"], "alt": ["四個數字：超過 {{n_tests}} 項自動檢查，每次改版重跑；進度檔開頭四行，換對話讀完就接得上；五個版本，貼同一段話它自己選；0 元，開放原始碼。", "Four numbers: more than {{n_tests}} automatic tests, run again for every version; four lines at the top of the progress file, enough for a new chat to go on; five versions, and the same prompt picks one; free and open source."]},
