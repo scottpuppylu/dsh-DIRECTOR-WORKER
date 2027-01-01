@@ -1,6 +1,6 @@
 # START：給 AI 讀的入口
 
-給人看的介紹在 `README.md`，你不用讀。使用者貼的是舊的啟動提示詞（叫你讀「README 檔案地圖」）時，地圖就是本檔第 3 節，其餘照他貼的做。
+啟動提示詞叫你讀「README 檔案地圖」時，地圖就是本檔第 3 節，其餘照他貼的做。
 
 ## 1. 先選版本（只選一次）
 
@@ -14,7 +14,7 @@
 | Antigravity | agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | `ANTIGRAVITY_AGENT` |
 | 其他，或看不出來 | 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 無 |
 
-1. 專案已經有 `DIRECTOR/`、裡面記著 DW 版號：不是新裝，不選版本也不重裝。先跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做（每個新對話的第一個動作都是這一行）；接手照 `DIRECTOR/INDEX.md`，升級照 `docs/15_upgrading.md`。
+1. 專案已經有 `DIRECTOR/`、裡面記著 DW 版號：不選版本也不重裝。先跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做；接手照 `DIRECTOR/INDEX.md`，升級照 `docs/15_upgrading.md`。
 2. 先看你的工具自己怎麼說（系統說明、產品名稱）；沒說才查上表那四個變數有沒有，別的變數不要列出來。變數會傳給下一層，和工具的說明不同時信說明；只有變數、又不只一個時，當成看不出來。
 3. 看不出來就用基板，不要停下來問。
 4. 用一句話告訴使用者選了哪一版、憑什麼；他說換就換。
@@ -27,7 +27,7 @@
 2. 其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）。
 3. 照 `BOOTSTRAP.md` 建置，第一份回報照它的第 13 步。先問使用者要哪種模式，沒寫過程式的建議選小白模式；差別見 `docs/14`「一般模式和小白模式」。
 4. 每張工單都要對到初衷卡。選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問；沒有網頁待決頁，走 BOOTSTRAP 第 6 步第 4 點。
-5. 使用者用什麼語言，就用什麼語言回他。文件是中文不影響。
+5. 使用者用什麼語言，就用什麼語言回他。
 
 ### 在 DSH 上（和 BOOTSTRAP 不同的地方）
 

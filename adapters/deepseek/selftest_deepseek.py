@@ -3244,8 +3244,8 @@ def test_ki_348_dsh_a_line_from_a_long_output(tmp):
     """6.0.0+ds.13 (base N13, shown_from_nowhere): the copy leaves out the middle of an output over 16,000 characters. A reply that shows a line
     from there is not stopped for an output no tool gave; a made-up line is, once. Mutant: the copy as it is."""
     conf = closeout_folder(tmp / "co")
-    text = "".join(f"case {n:05d} ok in {n * 7 % 997} ms\n" for n in range(1500))
-    line = "case 00750 ok in 265 ms"
+    text = "".join(f"{n + 1} passed in {n * 7 % 997}.00s\n" for n in range(1500))
+    line = "751 passed in 265.00s"
     require(line in text and line not in text[:8000] + text[-8000:], "the line is not in the middle")
 
     def closeout(name, shown, module=None):
@@ -3257,8 +3257,10 @@ def test_ki_348_dsh_a_line_from_a_long_output(tmp):
         return call_main(module, *argv) if module else run("dsh_audit", *argv)
     code, out = closeout("long1", line)
     require(code == 0 and "CLOSEOUT: PASS" in out, f"a real line was stopped: {code} {tail(out)}")
-    code, out = closeout("long2", "case 09999 ok in 1 ms")
+    code, out = closeout("long2", "9999 passed in 1.00s")
     require(code == 1 and "不是這個對話裡任何工具跑出來的" in out, f"a made-up line went: {code} {tail(out)}")
+    code, out = closeout("long4", "case 09999 is fine")  # 6.2.0 (KI-515): no form of a result, so it is asked about and holds nothing
+    require(code == 0 and "不是這個對話裡任何工具跑出來的" in out, f"a line in no form of a result: {code} {tail(out)}")
     source = (HERE / "dsh_audit.py").read_text(encoding="utf-8")
     old = '"transcript_path": with_what_was_cut(copy, target)'
     require(source.count(old) == 1, "mutant: the text is not in dsh_audit.py once")
@@ -3946,7 +3948,7 @@ def test_ki_559_dsh_what_was_not_printed_was_not_given(tmp):
         fresh()
         say([said(1, "報表金額一律用整數，講過了")])
         out = real(looking)
-        require("US-07" in out and "H-343" in out and "US-07" not in real(looking), f"what he said before: {tail(out)}")
+        require("US-07" in out and "H-343" in out and "H-343" not in real(looking), f"what he said before: {tail(out)}")
         write(project / "tools/by_command.sh", "ls\n")
         say(start + [tool(1, "bash", command="echo ls > old.py")])
         fresh()
