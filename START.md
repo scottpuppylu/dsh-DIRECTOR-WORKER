@@ -26,7 +26,7 @@
 1. 總監只讀這條鏈：本檔 → `BOOTSTRAP.md` → 地圖標「每輪必讀」的四份（恢復、換 session 也讀）；小白模式加 `docs/12a`。上限 24 KB（`docs/09`）。
 2. 其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）。
 3. 專案沒有 git 先跑 `git init`。照 `BOOTSTRAP.md` 建置，第一份回報照它的第 13 步。先問使用者要哪種模式，沒寫過程式的建議選小白模式；差別見 `docs/14`「一般模式和小白模式」。
-4. 每張工單要對到初衷卡。選擇題和成品截圖記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問；沒有網頁待決頁，走 BOOTSTRAP 第 6 步第 4 點。
+4. 每張工單要對到初衷卡。選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問；沒有網頁待決頁，走 BOOTSTRAP 第 6 步第 4 點。
 5. 使用者用什麼語言，就用什麼語言回他。
 
 ### 在 DSH 上（和 BOOTSTRAP 不同處）
@@ -52,7 +52,7 @@ python -I -X utf8 <R>/adapters/deepseek/install_deepseek.py install --to <專案
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|
-| `START.md` | 本檔：選版本、檔案地圖 | 第一次 |
+| `START.md` | 選版本、檔案地圖 | 第一次 |
 | `README.md`、`README.en.md` | 給人看的介紹、啟動提示詞 | 不用讀 |
 | `PURPOSE.md` | 初衷和核心，總監維護 | 談需求、改規則／工具／範本前 |
 | `BOOTSTRAP.md` | 新總監第一輪和步驟清單 | 第一次 |
