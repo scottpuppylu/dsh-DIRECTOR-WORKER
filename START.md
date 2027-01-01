@@ -1,6 +1,6 @@
 # START：給 AI 讀的入口
 
-啟動提示詞叫你讀「README 檔案地圖」時，地圖就是本檔第 3 節，其餘照他貼的做。
+`README.md` 給人看，你不用讀。提示詞叫你讀的「README 檔案地圖」是第 3 節，其餘照貼的做。
 
 ## 1. 先選版本（只選一次）
 
@@ -33,13 +33,13 @@
 
 | BOOTSTRAP | DSH |
 |---|---|
-| 規則包 | 自己 clone 到專案外（`<R>`） |
+| 規則包 | clone 到專案外（`<R>`） |
 | 第一題 | 先寫 `DIRECTOR/.gitignore`（一行 `*`）和最少的狀態檔，再用 `ask_user_question` 問模式 |
 | 安裝 | 下面兩行，印 `INSTALL_DEEPSEEK: DONE`／`OK` 才算 |
 | 第 4 步 `CLAUDE.md` | `AGENTS.md` 最上方貼 `adapters/deepseek/AGENTS_PROJECT_SECTION.md` |
 | 第 7 步 | exclude 加 `--add .memsearch/` |
 | `get_usage`／`setup_check` | `dsh_usage.py`／`dsh_setup_check.py` |
-| hook | 無：開工 `dsh_audit.py checkin`，派工前 `dsh_dispatch.py`（印 GO 才用 `subagent` 開），推送或刪除前 `dsh_guard.py`，收工一定跑 `dsh_audit.py closeout`（`REMINDER` 照做） |
+| hook | 無：開工 `dsh_audit.py checkin`，派工前 `dsh_dispatch.py`（印 GO 才用 `subagent` 開），推送或刪除前 `dsh_guard.py`，收工必跑 `dsh_audit.py closeout`（`REMINDER` 照做） |
 | `tools/consent.py` | `dsh_consent.py` |
 | 排喚醒 | `schedule_create`（target `this_session`、時間 `WAKE_AT`），DSH 可能沒開用 `dsh_wake.py`。啟動提示詞第 3 點就是使用者的要求；沒有那句先問 |
 
