@@ -13,7 +13,7 @@ DIRECTOR-WORK 的 DeepSeek Harness 版。讓一個 AI 當總監，替你派工�
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER
 1. 專案裡已經有 DIRECTOR/tools/dw.py：現在就跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做，以後每個新對話也先跑這一行。
-   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。資料夾沒有 git，就先在這裡跑 `git init`。
+   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
 3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。
    停下等額度或 worker 時，我事先明確要求你用 schedule_create（或 dsh_wake.py）排一次喚醒，不用再問我。
@@ -672,7 +672,7 @@ DW 不取代你的工具，它疊在上面。下表只比「內建有沒有這�
 | 升級、退回上一版 | `install.py install --execute`，再跑 `install_deepseek.py install --execute`；退回是 `install_deepseek.py rollback`。步驟：[`docs/15`](docs/15_upgrading.md) |
 | 替新平台做一版 | 從[平台版範本](templates/VARIANT_README.md)和[同步表](templates/VARIANT_SYNC.md)開始 |
 
-**完整移除**：跟總監說「把 DW 從這個專案拿掉，先列出會動哪些檔」。照這個順序，`DIRECTOR/` 最後才刪：一、先跑 `dsh_push_check.py remove` 拿掉推送檢查，跑一次就管到所有工作資料夾；二、從 `AGENTS.md` 拿掉 DW 那一段；三、確認 `git config --get-regexp dw-dsh-push` 什麼都沒印，才刪掉 `DIRECTOR/`。想留紀錄就先把 `DIRECTOR/` 搬走。
+**完整移除**：跟總監說「把 DW 從這個專案拿掉，先列出會動哪些檔」。它要做的是三件事：一、先跑 `dsh_push_check.py remove` 拿掉推送檢查，跑一次就管到所有工作資料夾；二、從 `AGENTS.md` 拿掉 DW 那一段；三、確認 `git config --get-regexp dw-dsh-push` 什麼都沒印，才刪掉 `DIRECTOR/`。想留紀錄就先把 `DIRECTOR/` 搬走。
 
 <a id="p15"></a>
 
@@ -1014,7 +1014,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER
-先讀那個 repo 的 START.md，照它做。資料夾沒有 git，就先在這裡跑 `git init`。用我的語言回覆我。
+先讀那個 repo 的 START.md，照它做。用我的語言回覆我。
 ```
 
 想帶上全部的約定，[複製最上面的完整版](#start)。
