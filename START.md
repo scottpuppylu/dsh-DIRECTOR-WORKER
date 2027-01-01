@@ -24,12 +24,12 @@
 ## 2. 讀什麼、做什麼
 
 1. 總監只讀這條鏈：本檔 → `BOOTSTRAP.md` → 地圖標「每輪必讀」的四份（恢復、換 session 也讀）；小白模式加 `docs/12a`。上限 24 KB（`docs/09`）。
-2. 其他文件照地圖的「何時讀」讀（PURPOSE.md 在談需求前）。
+2. 其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a）。
 3. 專案沒有 git 先跑 `git init`。照 `BOOTSTRAP.md` 建置，第一份回報照它的第 13 步。先問使用者要哪種模式，沒寫過程式的建議選小白模式；差別見 `docs/14`「一般模式和小白模式」。
-4. 每張工單都要對到初衷卡。選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問；沒有網頁待決頁，走 BOOTSTRAP 第 6 步第 4 點。
+4. 每張工單要對到初衷卡。選擇題和成品截圖記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問；沒有網頁待決頁，走 BOOTSTRAP 第 6 步第 4 點。
 5. 使用者用什麼語言，就用什麼語言回他。
 
-### 在 DSH 上（和 BOOTSTRAP 不同的地方）
+### 在 DSH 上（和 BOOTSTRAP 不同處）
 
 | BOOTSTRAP | DSH |
 |---|---|
@@ -56,7 +56,7 @@ python -I -X utf8 <R>/adapters/deepseek/install_deepseek.py install --to <專案
 | `README.md`、`README.en.md` | 給人看的介紹、啟動提示詞 | 不用讀 |
 | `PURPOSE.md` | 初衷和核心，總監維護 | 談需求、改規則／工具／範本前 |
 | `BOOTSTRAP.md` | 新總監第一輪和步驟清單 | 第一次 |
-| `adapters/deepseek/README.md` | DeepSeek Harness 的工具、查證結果、已知限制 | 安裝時；碰到平台限制時 |
+| `adapters/deepseek/README.md` | 工具、查證結果、已知限制 | 安裝、碰到平台限制時 |
 | `docs/01_roles_authority.md` | 角色、權限、總監自決和送 PO 的事 | **每輪必讀** |
 | `docs/02_work_orders_gates.md` | 工單、gate、報告、裁決、測試排程 | 派工、裁決時 |
 | `docs/03_communication.md` | 何時發訊息、待決頁、PO 訊息不漏讀 | **每輪必讀** |
