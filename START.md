@@ -29,7 +29,7 @@
 4. 每張工單要對到初衷卡。選擇題和成品截圖都記在 `DIRECTOR/PO_PENDING.md`，在聊天裡問；沒有網頁待決頁，走 BOOTSTRAP 第 6 步第 4 點。
 5. 使用者用什麼語言，就用什麼語言回他。
 
-### 在 DSH 上（和 BOOTSTRAP 不同處）
+### 在 DSH 上（和 BOOTSTRAP 不同的地方）
 
 | BOOTSTRAP | DSH |
 |---|---|
