@@ -1,4 +1,4 @@
-r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 6.1.1+ds.16).
+r"""Selftest of the DeepSeek Harness adapter (dsh-DIRECTOR-WORKER 6.2.0+ds.17).
 
   python -I -X utf8 adapters/deepseek/selftest_deepseek.py [--only NAME,NAME] [--verbose] [--keep]
 
@@ -695,7 +695,7 @@ def ds_version_serial(tmp):
     expect("heading not the version", "ds_version", 1, "check", "--repo", head, says="DS_VERSION: FAIL")
     (ok / "BASE_VERSION").unlink()
     expect("no BASE_VERSION", "ds_version", 2, "check", "--repo", ok, says="DS_VERSION: INVALID")
-    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=6.1.1+ds.16", "DS_VERSION: PASS"])
+    expect("this repo", "ds_version", 0, "check", "--repo", REPO, says=["version=6.2.0+ds.17", "DS_VERSION: PASS"])
     return "ds.8 / +ds.9 PASS; ds.1 / tag above / +ds tag / base mismatch / heading FAIL; missing file INVALID"
 
 
@@ -1546,7 +1546,7 @@ def director_readonly_git(tmp):
 @test
 def agents_section(tmp):
     """4.0.0+ds.9 (E, N10): AGENTS_PROJECT_SECTION.md is what agents_section.py makes from the base templates/AGENTS.md
-    (exit 0 OK): every line of the base DW section is kept (the repo address set to this variant), the DSH block comes
+    (exit 0 OK): every line of the base DW section is kept, the DSH block comes
     last and stays within DSH_BLOCK_MAX bytes; a CRLF copy of the template gives the same bytes, --write twice gives
     the same file; an edited section is DIFF (exit 1); a template whose changed line is gone is INVALID (exit 2), not
     a half-changed file. Two mutants are caught. (The 24 KB chain with this section is the base test_chain_size_300.)"""
@@ -1571,10 +1571,12 @@ def agents_section(tmp):
     require(out.read_bytes() == first and first.decode("utf-8") == text, "the output is not stable (CRLF / twice)")
     write(out, text.replace("dsh_dispatch.py", "dispatch.py"))
     expect("edited section", "agents_section", 1, "--base", crlf, "--out", out, says="AGENTS_SECTION: DIFF")
-    old = module.CHANGES[0][0]
-    gone = write(tmp / "AGENTS_moved.md", base.replace(old, old.replace("DIRECTOR-WORK", "DW")))
-    expect("template moved on", "agents_section", 2, "--base", gone, "--out", out, says="AGENTS_SECTION: INVALID")
     source = (HERE / "agents_section.py").read_text(encoding="utf-8")
+    require(source.count("CHANGES = ()") == 1, "the list of changed texts is not where this test looks")
+    source = source.replace("CHANGES = ()", 'CHANGES = (("新對話第一步", "新對話第一步"),)')  # 6.2.0: the list is empty; what guards it is still tested, with one row
+    gone = write(tmp / "AGENTS_moved.md", base.replace("新對話第一步", "第一步"))
+    code, printed = call_main(load(HERE / "agents_section.py", "selftest_agents_section_row", source), "--base", gone, "--out", out)
+    require(code == 2 and "AGENTS_SECTION: INVALID" in printed, f"template moved on: exit {code}: {tail(printed)}")
     mutants = [
         ("a changed line that is gone is skipped", "        if body.count(old) != 1:", "        if False:",
          ("--base", gone, "--out", tmp / "m1.md", "--write"), 2),

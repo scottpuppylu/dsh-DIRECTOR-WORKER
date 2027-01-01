@@ -12,9 +12,9 @@ DIRECTOR-WORK for DeepSeek Harness. One AI acts as your director: it hands out t
 
 ```text
 Be the director of this project. Use this process: https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER
-1. Read START.md there first; it picks the version. If you cannot, tell me; never install from memory.
-2. Ask me first: general mode (一般模式) or beginner mode (小白模式). Set up the rest after I choose.
-   In beginner mode, start asking what I want to make in the same reply.
+1. If DIRECTOR/tools/dw.py is here, run `python -I -X utf8 DIRECTOR/tools/dw.py start` first, in every chat.
+   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory.
+2. Ask me: general mode (一般模式) or beginner mode (小白模式)? Beginner: ask what I want in the same reply.
 3. You may write the minimum state files in DIRECTOR/; note what I must decide in DIRECTOR/PO_PENDING.md.
    I ask you now: to wait for quota or a worker, set a wake-up with schedule_create (or dsh_wake.py).
 4. Before any work, talk with me about what I want, write it as a one-page brief, and let me confirm it.
@@ -471,7 +471,7 @@ The six things asked first are: spending, going public, deleting, loosening safe
 </picture>
 </p>
 
-There are 23 rules, and each says what it protects. The decision needs no network and no second model.
+There are 25 rules, and each says what it protects. The decision needs no network and no second model.
 
 Every version says the same when a push stops. These are the words of the shared guard, shortened: not run yet, a push needs the user's yes and none is on record; ask once, and do not try the same thing in another form. The check in git adds that the AI started it and that nothing was sent.
 
@@ -950,7 +950,7 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 
 **Go straight to the file for what you want to change.**
 
-| 23 | 100 | 900+ | 2 | 0 |
+| 25 | 100 | 900+ | 2 | 0 |
 |:-:|:-:|:-:|:-:|:-:|
 | guard rules | tools | tests | operating systems for every version | extra packages |
 

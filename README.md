@@ -12,7 +12,8 @@ DIRECTOR-WORK 的 DeepSeek Harness 版。讓一個 AI 當總監，替你派工�
 
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER
-1. 先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
+1. 專案裡已經有 DIRECTOR/tools/dw.py：現在就跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做，以後每個新對話也先跑這一行。
+   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
 3. 我同意你先在 DIRECTOR/ 寫最少的狀態檔，要我決定的事記在 DIRECTOR/PO_PENDING.md。
    停下等額度或 worker 時，我事先明確要求你用 schedule_create（或 dsh_wake.py）排一次喚醒，不用再問我。
@@ -469,7 +470,7 @@ DeepSeek Harness 沒有掛鉤，所以時機由總監自己跑：開工和派工
 </picture>
 </p>
 
-規則表有 23 條，每條寫著要保護什麼。判斷不靠網路，也不靠另一個模型。
+規則表有 25 條，每條寫著要保護什麼。判斷不靠網路，也不靠另一個模型。
 
 每個版本停下推送時，說的是同一件事。這是共用的守門程式印的字（節錄）；git 這一關另外寫明是 AI 發起的、沒有送出：
 
@@ -946,7 +947,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 
 **想改哪件事，直接翻到那個檔。**
 
-| 23 | 100 | 900+ | 2 | 0 |
+| 25 | 100 | 900+ | 2 | 0 |
 |:-:|:-:|:-:|:-:|:-:|
 | 條守門規則 | 支工具 | 項測試 | 種作業系統每版都跑 | 個額外套件 |
 

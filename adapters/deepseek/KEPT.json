@@ -1,13 +1,20 @@
 {
  "schema": "dw-kept/1",
- "about": "6.1.1+ds.16: where each thing 6.1.0+ds.15 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.1.0+ds.15",
- "from": "6.1.0+ds.15",
+ "about": "6.2.0+ds.17: where each thing 6.1.1+ds.16 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.1.1+ds.16",
+ "from": "6.1.1+ds.16",
  "rows": [
   {
    "kind": "section",
-   "name": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.0+ds.15）",
-   "now": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.1+ds.16）",
-   "because": "版號換了，每次發版都會換"
+   "name": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.1.1+ds.16）",
+   "now": "adapters/deepseek/README.md#adapters/deepseek：DeepSeek Harness 轉接層（dsh-DIRECTOR-WORKER 6.2.0+ds.17）",
+   "because": "標題帶版號，每次發版都跟著改"
+  },
+  {
+   "kind": "check",
+   "name": "template moved on",
+   "changed": "同一件事改成在 agents_section 這題裡直接呼叫來查：範本裡要換的那行不見了，仍然回 INVALID、結束碼 2",
+   "because": "6.2.0 的範本不再寫規則包的網址，這一版沒有要換的字；清單空著，防呆照樣要測"
   }
- ]
+ ],
+ "calls": []
 }
