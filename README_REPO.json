@@ -30,7 +30,7 @@
  "p12_secret": ["規則是不讀，只告訴你需要哪一個", "Not read, by rule; it only tells you which one it needs"],
  "p14_mode": ["| 看推送檢查有沒有裝好 | `dsh_push_check.py check`；裝上是 `install`，拿掉是 `remove` |", "| See whether the push check is in place | `dsh_push_check.py check`; `install` puts it in, `remove` takes it out |"],
  "p14_back": ["`install.py install --execute`，再跑 `install_deepseek.py install --execute`；退回是 `install_deepseek.py rollback`。", "`install.py install --execute`, then `install_deepseek.py install --execute`; to go back, `install_deepseek.py rollback`."],
- "p14_gone": ["用 `dsh_push_check.py remove` 拿掉推送檢查、從 `AGENTS.md` 拿掉 DW 那一段、刪掉 `DIRECTOR/`。", "it takes the push check out with `dsh_push_check.py remove`, takes the DW section off the top of `AGENTS.md`, and deletes `DIRECTOR/`."],
+ "p14_gone": ["一、先跑 `dsh_push_check.py remove` 拿掉推送檢查，跑一次就管到所有工作資料夾；二、從 `AGENTS.md` 拿掉 DW 那一段；三、確認 `git config --get-regexp dw-dsh-push` 什麼都沒印，才刪掉 `DIRECTOR/`。", "(1) it runs `dsh_push_check.py remove` first, which takes the push check out for every working folder at once; (2) it takes the DW section out of `AGENTS.md`; (3) only when `git config --get-regexp dw-dsh-push` prints nothing, it deletes `DIRECTOR/`."],
  "p15_note": ["裝好之後，在 DeepSeek Harness 上會自動這樣停的是推送。", " Once installed on DeepSeek Harness, a push is what stops by itself."],
  "p16_note": ["在 DeepSeek Harness 上，推送會自動停；其他「會停」的，由總監照規則先問你。", " On DeepSeek Harness a push stops by itself; for the others that “stop”, the director asks you first, by rule."],
  "p18_done": ["還沒跑過，收工檢查不過；", "Not run yet, so the closing check fails;"],
